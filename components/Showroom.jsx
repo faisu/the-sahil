@@ -317,6 +317,7 @@ export default function Showroom({ slug }) {
     const place = () => {
       const W = stageEl.current?.clientWidth || 1, Hh = stageEl.current?.clientHeight || 1;
       const cp = s.camera.position, ctr = s.center;
+      const top = Math.max(60, (root.current?.querySelector('.sr-sub')?.getBoundingClientRect().bottom || 0) + 14);   // pins do not slide under the strip of chips
       for (const h of pins) {
         const el = pinsEl.current[h.id]; if (!el) continue;
         const a = h.abs || (h.at ? [h.at[0], pinY + (h.up || PIN_H), h.at[1]] : resolve(h));
@@ -324,7 +325,7 @@ export default function Showroom({ slug }) {
         const [x, y, vis] = s.project(a);
         // pins on the far side of the building (below the roof line) are hidden by it
         const behind = !h.at && !h.abs && a[1] < s.H - 0.3 && Math.hypot(cp.x - a[0], cp.z - a[2]) > Math.hypot(cp.x - ctr.x, cp.z - ctr.z) + 1.5;
-        const inside = vis && x > 12 && x < W - 12 && y > 60 && y < Hh - 40;
+        const inside = vis && x > 12 && x < W - 12 && y > top && y < Hh - 40;
         el.style.transform = `translate(${x}px, ${y}px)`;
         el.classList.toggle('off', !inside || behind);
       }
