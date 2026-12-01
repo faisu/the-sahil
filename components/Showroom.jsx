@@ -85,6 +85,11 @@ export default function Showroom({ slug }) {
   }, [rooms]);
   // ground-floor walk: eye-level stops on the stilt (project.groundTour)
   const groundStops = p.groundTour || null;
+  const [fade, setFade] = useState(false);              // a short dip to dark while stepping from one standing point to the next
+  const hopT = useRef(null);
+  // step without gliding through the walls in between: dip, move, come back
+  const hop = (move) => { clearTimeout(hopT.current); if (matchMedia('(prefers-reduced-motion: reduce)').matches) { move(); return; }
+    setFade(true); hopT.current = setTimeout(() => { move(); hopT.current = setTimeout(() => setFade(false), 90); }, 190); };
   const [stop, setStop] = useState(null);               // index of the stop stood at, null = not on the walk
   const yOf = useCallback((k) => (p.levels.find((l) => l[0] === k) || [0, 0])[1], [p]);
   const [level, setLevel] = useState(null);        // exterior x-ray cut at a level
@@ -409,8 +414,12 @@ export default function Showroom({ slug }) {
       // stand on the free floor of the room, facing its furniture
       const x = r.stand[0] * flat.sx, z = r.stand[1] * flat.sz, dx = r.look[0] * flat.sx, dz = r.look[1] * flat.sz;
       const small = r.size[0] * r.size[1] < 5;
+      // the eye turns about a point 2 cm ahead of it, so it stays on the standing point and never backs into a wall
+      const dl = Math.hypot(dx, dz) || 1, R = 0.02;
+      const to = { tx: x + (dx / dl) * R, ty: y0 + 1.5, tz: z + (dz / dl) * R, theta: Math.atan2(-dz, -dx), phi: small ? 0.12 : 0.07, r: R, fov: small ? 84 : 76 };
+      if (inside.current && room) hop(() => flyTo(to, { duration: 0 }));      // already standing in a room: step, do not fly through the wall
+      else flyTo(to, { duration: 1.4 });
       inside.current = true;
-      flyTo({ tx: x, ty: y0 + 1.5, tz: z, theta: Math.atan2(-dz, -dx), phi: small ? 0.2 : 0.07, r: 0.05, fov: small ? 82 : 76 }, { duration: 1.4 });
       stateTo({ ...base, inside: true }, { duration: 0.4 });
     } else {
       const x = r.c[0] * flat.sx, z = r.c[1] * flat.sz;
@@ -422,10 +431,12 @@ export default function Showroom({ slug }) {
   // the ground-floor walk: stand at one of its stops at eye level (look: compass heading, 0 = north, 90 = east)
   function selectGround(i = 0, { instant = false } = {}) {
     const g = groundStops?.[i]; if (!g || !api.current) return;
+    const stepping = mode === 'ground' && stop != null && !instant;
     inside.current = true;
     setStop(i); setMode('ground'); setView('entrance'); setUnit(null); setFlat(null); setRoom(null); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setSpin(false); setPhoto(false);
     const a = ((g.look ?? 0) * Math.PI) / 180, dx = Math.sin(a), dz = -Math.cos(a);
-    flyTo({ tx: g.at[0], ty: p.levels[0][1] + 1.55, tz: g.at[1], theta: Math.atan2(-dz, -dx), phi: g.pitch ? (-g.pitch * Math.PI) / 180 : 0.03, r: 0.05, fov: 76 }, { duration: instant ? 0 : 1.6 });
+    const to = { tx: g.at[0], ty: p.levels[0][1] + 1.55, tz: g.at[1], theta: Math.atan2(-dz, -dx), phi: g.pitch ? (-g.pitch * Math.PI) / 180 : 0.03, r: 0.05, fov: 76 };
+    if (stepping) hop(() => flyTo(to, { duration: 0 })); else flyTo(to, { duration: instant ? 0 : 1.6 });
     stateTo({ focus: null, cut: 0, explode: 0, finish: 0, unitAlpha: 0 }, { duration: instant ? 0.01 : 0.6 });
   }
   useEffect(() => { if (pendingRoom.current && roomList.some((r) => r.key === pendingRoom.current)) { const k = pendingRoom.current; pendingRoom.current = null; selectRoom(k); } });
@@ -572,6 +583,7 @@ export default function Showroom({ slug }) {
 
   return (
     <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}`} style={{ '--accent': p.accent }}>
+      <div className={`sr-fade${fade ? ' on' : ''}`} aria-hidden="true" />
       <div ref={stageEl} className="sr-stage" role="img" aria-label={`3D model of ${p.name}. Drag to orbit, pinch or scroll to zoom.`} tabIndex={0} />
 
       {still && photo && (

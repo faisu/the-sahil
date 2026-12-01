@@ -281,3 +281,7 @@
   .sr-walkcta{bottom:calc(178px + env(safe-area-inset-bottom))}
   .sr-pin.go span{font-size:.54rem;padding:.42rem .6rem}
 }
+
+/* a short dip to dark while stepping between standing points (no glide through walls) */
+.sr-fade{position:absolute;inset:0;z-index:5;background:#0d1016;opacity:0;pointer-events:none;transition:opacity .2s ease}
+.sr-fade.on{opacity:1}
