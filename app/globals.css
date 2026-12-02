@@ -439,6 +439,12 @@ main .panel,main .footer,main .cover .inner,main .cue{pointer-events:auto}
 .gs-clip{display:block;overflow:hidden;padding-bottom:.08em}
 .gs-line{display:block}
 .gs-nav .brand{gap:.9rem}
+.gs-nav .brand .gs-mark,.gs-nav .brand .gs-brandtxt{display:grid}
+.gs-nav .brand .gs-mark{color:#fff;font-size:1.05rem;letter-spacing:.02em;text-transform:none}
+.night .gs-nav .brand .gs-mark{color:var(--night)}
+.gs-nav .brand .gs-brandtxt{color:inherit;font-size:1rem;letter-spacing:0;text-transform:none;white-space:nowrap}
+.gs-nav .cta{margin-left:auto}
+@media (max-width:560px){.gs-nav .brand .gs-brandtxt small{display:none}.gs-nav .cta{font-size:.62rem;letter-spacing:.14em;padding:.55rem .9rem}}
 .gs-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--navy);color:#fff;font-family:var(--serif);font-weight:700;font-size:1.05rem;letter-spacing:.02em}
 .gs-brandtxt{display:grid;line-height:1.15}
 .gs-brandtxt b{font-weight:500;font-size:.95rem;letter-spacing:.02em}
@@ -579,4 +585,3 @@ body.fs-focus .fs{left:0}
   .fs-pin.sel span{display:block}
 }
 /* tour cover: link to the 3D showroom */
-.gs-showroom{display:inline-block;margin-top:1.2rem;padding:.7rem 1.2rem;border-radius:999px;background:var(--accent,var(--blue));color:#fff;font-size:.68rem;font-weight:500;letter-spacing:.18em;text-transform:uppercase;pointer-events:auto}

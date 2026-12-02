@@ -16,9 +16,12 @@ import PanoView from '@/components/PanoView';
 // presets, exterior / interior (furnished cut-away) toggle, hotspots with feature cards, flat-type
 // switching (furnished unit dollhouses), floor-by-floor cut-away and exterior, a clock that puts the
 // sun (and its shadows) where it stands at that hour, the surroundings lit after dark, exploded stack,
-// fullscreen, share link and a skippable first-visit walkthrough. Reuses the GSAP tour's stage.
+// fullscreen and share link. Reuses the GSAP tour's stage.
+//
+// The chrome is kept to one path: the bar at the bottom always holds the single next step (the flats,
+// a flat, its rooms, the next room), the header holds outside / inside, the clock and "More". Every
+// other tool (camera presets, floors, stills, 360°, spin, reset, share, fullscreen, help) sits in More.
 
-const TUTORIAL_KEY = 'showroom-tips-v2';
 const fmtTime = (h) => { const m = Math.round(h * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 export { fmtTime };
 const PIN_H = 1.5;
@@ -40,6 +43,10 @@ const IC = {
   info: 'M12 11v6M12 7.5v.5M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19z',
   chev: 'M6 15l6-6 6 6',
   back: 'M15 5l-7 7 7 7',
+  more: 'M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+  place: 'M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10zM12 9.5v3',
+  types: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  tour: 'M5 4v16M5 5h11l-2 3.5 2 3.5H5',
 };
 
 export default function Showroom({ slug }) {
@@ -106,7 +113,7 @@ export default function Showroom({ slug }) {
   const [explode, setExplode] = useState(false);
   const [spin, setSpin] = useState(false);
   const [open, setOpen] = useState(null);          // hotspot id
-  const [sheet, setSheet] = useState(null);        // 'units' | 'floors' | 'info' | null
+  const [sheet, setSheet] = useState(null);        // 'more' | 'places' | 'units' | 'floors' | 'clock' | 'info' | null
   const [tip, setTip] = useState(-1);              // walkthrough step, -1 = closed
   const [full, setFull] = useState(false);
   const [canFull, setCanFull] = useState(false);
@@ -189,8 +196,6 @@ export default function Showroom({ slug }) {
     else if (q.get('level') && p.levels.some((l) => l[0] === q.get('level'))) setTimeout(() => selectLevel(q.get('level')), 50);
     else if (q.get('storey') && p.levels.some((l) => l[0] === q.get('storey'))) setTimeout(() => selectStorey(q.get('storey'), { instant: true }), 50);
     else if (v0.id !== 'facade') setTimeout(() => selectView(v0.id, { instant: true }), 50);
-
-    try { if (!localStorage.getItem(TUTORIAL_KEY)) setTimeout(() => setTip(0), 900); } catch { /* storage blocked: skip the tips */ }
 
     return () => { camTween.current?.kill(); stTween.current?.kill(); timeTween.current?.kill(); s.dispose(); api.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,20 +324,25 @@ export default function Showroom({ slug }) {
       const c = box.getCenter(new THREE.Vector3());
       return (anchors.current[h.id] = [c.x, box.max.y + 0.8, c.z]);
     };
+    const seen = {}; let frame = 0;
     const place = () => {
       const W = stageEl.current?.clientWidth || 1, Hh = stageEl.current?.clientHeight || 1;
+      // sight lines: one signpost every fourth frame, in turn (a ray through the whole model is not free on a phone)
+      const turn = frame++ % 4 === 0 ? (frame >> 2) % Math.max(1, pins.length) : -1;
       const cp = s.camera.position, ctr = s.center;
       const top = Math.max(60, (root.current?.querySelector('.sr-sub')?.getBoundingClientRect().bottom || 0) + 14);   // pins do not slide under the strip of chips
-      for (const h of pins) {
-        const el = pinsEl.current[h.id]; if (!el) continue;
+      for (let i = 0; i < pins.length; i++) {
+        const h = pins[i], el = pinsEl.current[h.id]; if (!el) continue;
         const a = h.abs || (h.at ? [h.at[0], pinY + (h.up || PIN_H), h.at[1]] : resolve(h));
         if (!a) { el.classList.add('off'); continue; }
         const [x, y, vis] = s.project(a);
         // pins on the far side of the building (below the roof line) are hidden by it
         const behind = !h.at && !h.abs && a[1] < s.H - 0.3 && Math.hypot(cp.x - a[0], cp.z - a[2]) > Math.hypot(cp.x - ctr.x, cp.z - ctr.z) + 1.5;
-        const inside = vis && x > 12 && x < W - 12 && y > top && y < Hh - 40;
+        const inside = vis && x > 12 && x < W - 12 && y > top && y < Hh - 88;
+        // a signpost shows only where its place can be seen from here (through a door, across the stilt)
+        if (h.abs && inside && i === turn) seen[h.id] = s.sight(a);
         el.style.transform = `translate(${x}px, ${y}px)`;
-        el.classList.toggle('off', !inside || behind);
+        el.classList.toggle('off', !inside || behind || (!!h.abs && !seen[h.id]));
       }
     };
     const off = s.onFrame(place); place();
@@ -483,10 +493,6 @@ export default function Showroom({ slug }) {
     s.highlightLevel(Math.max(0, y0 - (i === 0 ? 0.15 : 0)), y1, p.accent);
   }, [extLevel, p]);
 
-  function toggleExplode() {
-    if (mode === 'unit') return;
-    if (explode) selectView('facade'); else selectView('stack');
-  }
   function reset() { if (home.current) flyTo(home.current, { duration: 0.9 }); }
 
   async function share() {
@@ -517,14 +523,10 @@ export default function Showroom({ slug }) {
   // ---------- walkthrough ----------
   const TIPS = [
     { sel: '.sr-stage', title: 'Turn it around', text: 'Drag to orbit the building. Pinch or scroll to zoom. Arrow keys work too.' },
-    { sel: '.sr-mode', title: 'Outside or in', text: flatLevels ? 'Interior shows the flats on each floor. Pick a flat to open it furnished, then walk from room to room. The Ground chip walks the stilt floor.' : 'Switch between the exterior and the furnished cut-away of the typical floor.' },
-    { sel: '.sr-views', title: 'Jump to a view', text: 'Presets for the façade, aerial, stilt, terrace, the floor stack and the typical floor.' },
-    { sel: '.sr-pin:not(.off)', title: 'Tap a pin', text: 'Pins open a card on that part of the building. Some take you to a closer view.' },
-    { sel: '.sr-unitbtn', title: 'Pick a flat type', text: 'Open any flat type as a furnished 3D model with its rooms and carpet area.' },
-    { sel: '.sr-timebtn', title: 'Set the clock', text: 'Pick a time and season: the sun, its shadows and the street and window lights follow it. Play runs a day in seconds.' },
-    { sel: '.sr-rail', title: 'More controls', text: 'The floor stack, each floor from outside or cut away, turntable, reset, share and fullscreen.' },
+    { sel: '.sr-next, .sr-walk', title: 'One step at a time', text: flatLevels ? 'The bar at the bottom always holds the next step: see the flats, open one, walk through its rooms.' : 'The bar at the bottom always holds the next step: the typical floor, then a flat type.' },
+    { sel: '.sr-rail', title: 'Clock and more', text: 'The clock moves the sun, its shadows and the lights. More holds the other views, floor by floor, rendered stills, share and fullscreen.' },
   ];
-  const endTips = () => { setTip(-1); try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch { /* ignore */ } };
+  const endTips = () => setTip(-1);
   const [tipBox, setTipBox] = useState(null);
   useEffect(() => {
     if (tip < 0) { setTipBox(null); return; }
@@ -562,6 +564,30 @@ export default function Showroom({ slug }) {
     return null;
   })();
   const curUnit = unit ? p.units.find((u) => u.id === unit) : null;
+  // the one next step for the stage the visitor is at (shown when not walking)
+  const next = (() => {
+    if (photo && still) return { label: 'Back to the 3D model', go: () => setPhoto(false) };
+    if (mode === 'exterior') return { label: flatLevels ? 'Choose a flat' : 'See the typical floor', go: () => selectMode('interior'), alt: groundStops ? { label: 'Walk the ground floor', go: () => selectGround(0) } : null };
+    if (mode === 'interior') return flatLevels ? { label: `Tap a flat on the ${levelLabel(intLevel).toLowerCase()} to step inside` } : { label: 'Choose a flat type', go: () => setSheet('units') };
+    if (mode === 'unit') { const back = { label: flat ? '← All flats' : '← Typical floor', go: () => selectView('floor') };
+      return flat && roomList.length ? { label: 'Walk through the rooms', go: () => selectRoom(roomList[0].key), back } : { label: 'Other flat types', go: () => setSheet('units'), back }; }
+    return null;
+  })();
+  // everything that is not the next step: one sheet behind "More"
+  const tools = [
+    { label: 'Floor by floor', icon: IC.floors, go: () => setSheet('floors'), on: !!level || !!extLevel },
+    groundStops && { label: 'Ground-floor walk', icon: IC.place, go: () => selectGround(0), on: mode === 'ground' },
+    { label: 'Flat types', icon: IC.types, go: () => setSheet('units') },
+    still && { label: 'Rendered still', icon: IC.photo, go: () => { setSheet(null); setSpin(false); setPhoto(!photo); }, on: photo },
+    panoOf && { label: '360° inside', icon: IC.pano, go: () => { setSheet(null); setPano(true); } },
+    { label: 'Turntable', icon: IC.spin, go: () => { setSheet(null); setSpin(!spin); }, on: spin },
+    { label: 'Reset view', icon: IC.reset, go: () => { setSheet(null); reset(); } },
+    { label: 'Share', icon: IC.share, go: () => { setSheet(null); share(); } },
+    canFull && { label: full ? 'Exit fullscreen' : 'Fullscreen', icon: full ? IC.unfull : IC.full, go: () => { setSheet(null); toggleFull(); }, on: full },
+    { label: 'Guided tour', icon: IC.tour, href: p.href },
+    { label: 'About', icon: IC.info, go: () => setSheet('info') },
+    { label: 'How it works', icon: IC.help, go: () => { setSheet(null); setTip(0); } },
+  ].filter(Boolean);
   const unitRow = curUnit && p.finish?.schedule?.rows.find((r) => r.flat === `Unit ${curUnit.id}` || r.flat === curUnit.id);
   const card = (() => {
     if (!open) return null;
@@ -611,21 +637,11 @@ export default function Showroom({ slug }) {
           <button type="button" role="tab" aria-selected={mode === 'exterior'} className={mode === 'exterior' ? 'on' : ''} onClick={() => selectMode('exterior')}>Exterior</button>
           <button type="button" role="tab" aria-selected={mode !== 'exterior'} className={mode !== 'exterior' ? 'on' : ''} onClick={() => selectMode('interior')}>Interior</button>
         </div>
+        <nav className="sr-rail" aria-label="Clock and more">
+          <button type="button" className="sr-timebtn" onClick={() => setSheet(sheet === 'clock' ? null : 'clock')} aria-pressed={sheet === 'clock'} title="Time of day: sun, shadows and lights"><Icon d={night ? IC.moon : IC.sun} /><span>{fmtTime(hour)}</span></button>
+          <button type="button" className="sr-morebtn" onClick={() => setSheet(sheet === 'more' ? null : 'more')} aria-pressed={sheet === 'more'} aria-expanded={sheet === 'more'} title="Other views and tools"><Icon d={IC.more} /><span>More</span></button>
+        </nav>
       </header>
-
-      <nav className="sr-rail" aria-label="Viewer controls">
-        {canFull && <button type="button" onClick={toggleFull} aria-pressed={full} title={full ? 'Exit fullscreen' : 'Fullscreen'}><Icon d={full ? IC.unfull : IC.full} /><span>{full ? 'Exit' : 'Full'}</span></button>}
-        <button type="button" className="sr-timebtn" onClick={() => setSheet(sheet === 'clock' ? null : 'clock')} aria-pressed={sheet === 'clock'} title="Time of day: sun, shadows and lights"><Icon d={night ? IC.moon : IC.sun} /><span>{fmtTime(hour)}</span></button>
-        <button type="button" onClick={toggleExplode} aria-pressed={explode} disabled={mode === 'unit'} title="Pull the floors apart"><Icon d={IC.explode} /><span>Stack</span></button>
-        <button type="button" onClick={() => setSheet(sheet === 'floors' ? null : 'floors')} aria-pressed={sheet === 'floors' || !!level || !!extLevel} title="Floor by floor, outside or cut away"><Icon d={IC.floors} /><span>Floors</span></button>
-        {still && <button type="button" className="sr-photobtn" onClick={() => { setSpin(false); setPhoto(!photo); }} aria-pressed={photo} title="Rendered still of this view"><Icon d={IC.photo} /><span>Photo</span></button>}
-        {panoOf && <button type="button" onClick={() => setPano(true)} title="Look around inside, 360°"><Icon d={IC.pano} /><span>360°</span></button>}
-        <button type="button" onClick={() => setSpin(!spin)} aria-pressed={spin} title="Turntable"><Icon d={IC.spin} /><span>Spin</span></button>
-        <button type="button" onClick={reset} title="Reset the view"><Icon d={IC.reset} /><span>Reset</span></button>
-        <button type="button" onClick={share} title="Share this view"><Icon d={IC.share} /><span>Share</span></button>
-        <button type="button" onClick={() => setSheet(sheet === 'info' ? null : 'info')} aria-pressed={sheet === 'info'} title="About this model"><Icon d={IC.info} /><span>Info</span></button>
-        <button type="button" onClick={() => setTip(0)} title="How it works"><Icon d={IC.help} /><span>Help</span></button>
-      </nav>
 
       <div className="sr-pins" aria-label="Hotspots" style={photo && still ? { display: 'none' } : undefined}>
         {pins.map((h) => (
@@ -660,61 +676,21 @@ export default function Showroom({ slug }) {
           <ul className="st"><li><b>{curUnit.carpet}</b>{p.slug === 'mansouza' ? 'sum of rooms (modelled)' : 'carpet (modelled)'}</li><li><b>{levelLabel(flat ? intLevel : p.typical).replace(' floor', '')}</b>{flat ? `floor · ${flat.side}` : 'floor shown'}</li></ul>
           <ul className="ln">{curUnit.rooms.split(' · ').map((l) => <li key={l}>{l}</li>)}</ul>
           <p className="fine">{p.slug === 'mansouza' ? 'Furniture placed by room type: no furniture drawing was supplied.' : 'Furnished from the architect’s furniture and electrical drawing.'}{unitLoading ? ' Loading the furnished model…' : ''}</p>
-          {flat && roomList.length > 0 && <button type="button" className="go pri" onClick={() => selectRoom(roomList[0].key)}>Walk through the rooms →</button>}
-          <button type="button" className="go" onClick={() => selectView('floor')}>← All flats on the {flat ? levelLabel(intLevel).toLowerCase() : 'floor'}</button>
         </aside>
       )}
 
       {flatLevels && mode === 'interior' && (
         <div className="sr-sub" aria-label="Flats by floor">
           <div className="row" role="tablist" aria-label="Floor">
-            {groundStops && <button type="button" role="tab" aria-selected={false} onClick={() => selectGround(0)}><b>Ground</b><small>walk-through</small></button>}
             {flatLevels.map((k) => (
               <button type="button" role="tab" key={k} aria-selected={intLevel === k} className={intLevel === k ? 'on' : ''} onClick={() => selectFloorPlan(k)}>
-                <b>{levelLabel(k).replace(' floor', '')}</b><small>{flats.length} flats</small>
+                <b>{levelLabel(k).replace(' floor', '')}</b><small>floor</small>
               </button>
             ))}
           </div>
-          <div className="row legend">
-            {p.units.map((u, i) => (
-              <button type="button" key={u.id} onClick={() => selectUnit(u.id)} title={`Open a ${u.name.split(' · ')[1] || u.name}`}>
-                <i style={{ background: FLAT_COLORS[i % FLAT_COLORS.length] }}>{u.id}</i>{u.name.split(' · ')[1] || u.name}<small>× {flats.filter((f) => f.type === u.id).length}</small>
-              </button>
-            ))}
-          </div>
-          <p>{levelLabel(intLevel)} · {flats.length} flats · pick a flat to see inside</p>
+          <p className="key">{p.units.map((u, i) => <span key={u.id}><i style={{ background: FLAT_COLORS[i % FLAT_COLORS.length] }}>{u.id}</i>{u.name.split(' · ')[1] || u.name}</span>)}</p>
         </div>
       )}
-      {flat && mode === 'unit' && roomList.length > 0 && (
-        <div className="sr-sub rooms" aria-label="Rooms of this flat">
-          <div className="row" role="tablist" aria-label="Room">
-            <button type="button" role="tab" aria-selected={!room} className={!room ? 'on' : ''} onClick={() => selectRoom(null)}><b>Whole flat</b></button>
-            {roomList.map((r) => (
-              <button type="button" role="tab" key={r.key} aria-selected={room === r.key} className={room === r.key ? 'on' : ''} onClick={() => selectRoom(r.key)}><b>{r.label}</b></button>
-            ))}
-          </div>
-        </div>
-      )}
-      {mode === 'ground' && stop != null && groundStops && (
-        <div className="sr-sub rooms" aria-label="Stops of the ground-floor walk">
-          <div className="row" role="tablist" aria-label="Stop">
-            {groundStops.map((g, i) => (
-              <button type="button" role="tab" key={g.id} aria-selected={stop === i} className={stop === i ? 'on' : ''} onClick={() => selectGround(i)}><b>{g.label}</b></button>
-            ))}
-          </div>
-        </div>
-      )}
-      {mode === 'exterior' && view === 'entrance' && groundStops && !level && !extLevel && !photo && (
-        <div className="sr-badge sr-walkcta"><button type="button" className="txt" onClick={() => selectGround(0)}>Walk the ground floor →</button></div>
-      )}
-      {nav && (() => { const n = nav.list.length, prev = nav.list[(nav.i - 1 + n) % n], next = nav.list[(nav.i + 1) % n]; return (
-        <div className="sr-walk" role="group" aria-label="Step from place to place">
-          <button type="button" className="step" onClick={() => nav.go(prev.key)} aria-label={`Back to ${prev.label}`}><Icon d={IC.back} /><span>{prev.label}</span></button>
-          <div className="cur" aria-live="polite"><small>{nav.kicker} · {nav.i + 1} of {n}</small><b>{nav.list[nav.i].label}</b>{nav.note && <em>{nav.note}</em>}</div>
-          <button type="button" className="step next" onClick={() => nav.go(next.key)} aria-label={`On to ${next.label}`}><span>{next.label}</span><Icon d={IC.back} /></button>
-          <button type="button" className="out" onClick={nav.exit}>{nav.exitLabel}</button>
-        </div>
-      ); })()}
       {furnishing && mode === 'interior' && <div className="sr-badge">Furnishing the flats…</div>}
       {extLevel && (
         <div className="sr-badge sr-storey">
@@ -730,18 +706,50 @@ export default function Showroom({ slug }) {
       )}
 
       <footer className="sr-bottom">
-        <button type="button" className="sr-unitbtn" onClick={() => setSheet(sheet === 'units' ? null : 'units')} aria-expanded={sheet === 'units'}>
-          <span className="sw" aria-hidden="true">{curUnit ? curUnit.id : p.units.length}</span>
-          <span className="tx"><small>Flat type</small><b>{curUnit ? curUnit.name.split(' · ')[1] || curUnit.name : `${p.units.length} furnished types`}</b></span>
-          <Icon d={IC.chev} />
-        </button>
-        <div className="sr-views" role="tablist" aria-label="Camera presets">
-          {views.map((v) => (
-            <button type="button" role="tab" key={v.id} aria-selected={view === v.id && mode !== 'unit' && !level} className={view === v.id && mode !== 'unit' && !level ? 'on' : ''} onClick={() => selectView(v.id)}>{v.label}</button>
-          ))}
-        </div>
-        <Link className="sr-cta" href={p.href}>Guided tour</Link>
+        {nav ? (() => { const n = nav.list.length, prev = nav.list[(nav.i - 1 + n) % n], nx = nav.list[(nav.i + 1) % n]; return (
+          <div className="sr-walk" role="group" aria-label="Step from place to place">
+            <button type="button" className="step" onClick={() => nav.go(prev.key)} aria-label={`Back to ${prev.label}`}><Icon d={IC.back} /><span>{prev.label}</span></button>
+            <button type="button" className="cur" onClick={() => setSheet(sheet === 'places' ? null : 'places')} aria-expanded={sheet === 'places'} title="All the places to step to"><small>{nav.kicker} · {nav.i + 1} of {n}</small><b>{nav.list[nav.i].label}</b>{nav.note && <em>{nav.note}</em>}</button>
+            <button type="button" className="step next" onClick={() => nav.go(nx.key)} aria-label={`On to ${nx.label}`}><span>{nx.label}</span><Icon d={IC.back} /></button>
+            <button type="button" className="out" onClick={nav.exit}>{nav.exitLabel}</button>
+          </div>
+        ); })() : next && (
+          <div className="sr-next">
+            {next.back && <button type="button" className="quiet" onClick={next.back.go}>{next.back.label}</button>}
+            {next.go ? <button type="button" className="pri" onClick={next.go}>{next.label} →</button> : <p>{next.label}</p>}
+            {next.alt && <button type="button" className="quiet" onClick={next.alt.go}>{next.alt.label}</button>}
+          </div>
+        )}
       </footer>
+
+      {sheet === 'more' && (
+        <div className="sr-sheet sr-more" role="dialog" aria-label="Other views and tools">
+          <div className="hd"><b>More</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
+          <p className="k">Views of the building</p>
+          <div className="chips">
+            {views.filter((v) => v.mode === 'exterior').map((v) => (
+              <button type="button" key={v.id} className={view === v.id && mode === 'exterior' && !level && !extLevel ? 'on' : ''} onClick={() => { setSheet(null); selectView(v.id); }}>{v.label}</button>
+            ))}
+          </div>
+          <p className="k">Tools</p>
+          <div className="tools">
+            {tools.map((t) => (t.href
+              ? <Link key={t.label} href={t.href}><Icon d={t.icon} /><span>{t.label}</span></Link>
+              : <button type="button" key={t.label} aria-pressed={t.on} onClick={t.go}><Icon d={t.icon} /><span>{t.label}</span></button>))}
+          </div>
+        </div>
+      )}
+
+      {sheet === 'places' && nav && (
+        <div className="sr-sheet sr-places" role="dialog" aria-label="Places to step to">
+          <div className="hd"><b>{nav.kicker}</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
+          <ul>
+            {nav.list.map((x, i) => (
+              <li key={x.key}><button type="button" className={i === nav.i ? 'on' : ''} onClick={() => { setSheet(null); nav.go(x.key); }}><span className="tx"><b>{x.label}</b></span></button></li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {sheet === 'units' && (
         <div className="sr-sheet" role="dialog" aria-label="Flat types">

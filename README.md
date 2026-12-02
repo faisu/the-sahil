@@ -143,6 +143,12 @@ and category (`G_ArchWalls`, `F03_Glass`, …), compressed with gltf-transform m
 `/krishna-kaveri/showroom` and `/mansouza/showroom` reuse `lib/projectStage.js` (created with `drag: false`; the
 showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/tourKeys.js`):
 
+- one path, few controls: the bar at the bottom (`.sr-next`) holds the single next step for the stage the visitor is
+  at (exterior → "Choose a flat" → tap a flat → "Walk through the rooms" → the step bar), the header holds
+  Exterior / Interior, the clock and **More**. Everything else (camera presets, floor by floor, ground-floor walk, flat
+  types, rendered still, 360°, turntable, reset, share, fullscreen, guided tour, about, help) is in the More sheet
+  (`tools` in `components/Showroom.jsx`). Add a control there, not to the screen: the count of controls on screen is
+  7 to 13 (22 on the floor of flats, 12 of them the flats themselves)
 - drag to orbit, pinch / wheel / +− to zoom, arrow keys; turntable; reset
 - Exterior / Interior toggle (interior = furnished cut-away of the typical floor; the unit models load on first visit)
 - presets: façade, aerial, stilt, terrace, floor stack, typical floor (`showroomViews`; `fit` keeps them framed on any screen)
@@ -185,15 +191,16 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
   `project.cars: false` hides the stilt cars and the indicative road cars; `'stilt'` keeps the parked cars of the stilt plan and drops only the road cars
 - room to room: the standing point of a room is the spot of its floor plate farthest from the walls and the furniture
   (`standPoint` in `lib/projectStage.js`: 15 cm grid, furniture by the bounding box of each named piece), facing the
-  furniture. While standing somewhere a bar gives previous / next / the way out (`.sr-walk`), and signposts
-  (`.sr-pin.go`) mark the four nearest other places; both come from one `nav` list in `components/Showroom.jsx`. The
+  furniture. While standing somewhere the bottom bar gives previous / next / the way out (`.sr-walk`; its middle opens
+  the list of all places), and signposts (`.sr-pin.go`) mark the nearest other places that can be seen from there
+  (`stage.sight()`: none through walls); all come from one `nav` list in `components/Showroom.jsx`. The
   unit models carry a `Lobby` node (a stub of the lift lobby beyond the main door) that is shown only from inside
 - ground-floor walk (`project.groundTour`, Krishna Kaveri): eye-level stops on the stilt taken from the labels of the
   stilt floor plan (`at: [x, z]`, `look` = compass heading, optional `pitch` up), reached from "Walk the ground floor"
-  on the stilt preset or the Ground chip of the floor strip; same bar and signposts; share link `?walk=<stop id>`
+  beside the next step on the exterior, or from More; same bar and signposts; share link `?walk=<stop id>`
 - the clock (`components/SunClock.jsx`): 24-hour dial (drag the sun), slider, presets (sunrise, morning, noon, golden
   hour, dusk, night, now), season (today, equinoxes, solstices) and a time-lapse of the day
-- a seven-step first-visit walkthrough (remembered in localStorage), an info sheet listing what the model does not have
+- a three-step walkthrough behind More → How it works (it no longer opens by itself), an info sheet listing what the model does not have
 
 ## Rebuilding the 3D model
 

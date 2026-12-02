@@ -11,7 +11,7 @@ export const metadata = {
 export default function Page() {
   return (
     <>
-      <ProjectNav project={p} steps={p.story} />
+      <ProjectNav project={p} />
       <GsapTour slug="mansouza" />
     </>
   );

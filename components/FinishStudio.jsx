@@ -38,7 +38,7 @@ export default function FinishStudio({ project: p, stage, active }) {
   const [open, setOpen] = useState(null);       // hotspot id with its card open
   const [split, setSplit] = useState(null);     // 0..1 across the visible stage region, null = off
   const [specs, setSpecs] = useState(false);
-  const [zoom, setZoom] = useState(1);
+  const [, setZoom] = useState(1);
   const [focus, setFocus] = useState(false);
   const [busy, setBusy] = useState(false);
   const F = p.finish;
@@ -127,9 +127,6 @@ export default function FinishStudio({ project: p, stage, active }) {
         <button type="button" onClick={() => setSpecs(true)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12v14H4zM7 7h6M7 10h6M7 13h4" /></svg>Floor specs
         </button>
-        <button type="button" className="pri" onClick={download} disabled={busy}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9M6 8l4 4 4-4M4 16h12" /></svg>{busy ? 'Rendering…' : 'Download'}
-        </button>
       </div>
 
       {split == null
@@ -168,12 +165,11 @@ export default function FinishStudio({ project: p, stage, active }) {
       <div className="fs-tools">
         <button type="button" onClick={() => zoomBy(1.2)} aria-label="Zoom in"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5" /><path d="M13 13l4 4M6.5 9h5M9 6.5v5" /></svg></button>
         <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="Zoom out"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5" /><path d="M13 13l4 4M6.5 9h5" /></svg></button>
-        <button type="button" className="pct" onClick={() => setZoom(stage.setZoom(1))} title="Reset zoom">{Math.round(zoom * 100)}%</button>
         <i />
         <button type="button" onClick={() => setFocus(!focus)} aria-pressed={focus} aria-label={focus ? 'Show the tour panel' : 'Expand the view'}>
           <svg viewBox="0 0 20 20">{focus ? <path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5" /> : <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" />}</svg>
         </button>
-        <button type="button" onClick={download} aria-label="Download this view"><svg viewBox="0 0 20 20"><path d="M10 3v9M6 8l4 4 4-4M4 16h12" /></svg></button>
+        <button type="button" onClick={download} disabled={busy} aria-label="Download this view"><svg viewBox="0 0 20 20"><path d="M10 3v9M6 8l4 4 4-4M4 16h12" /></svg></button>
       </div>
 
       {specs && (

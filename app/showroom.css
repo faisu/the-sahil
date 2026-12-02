@@ -21,22 +21,22 @@
 .sr-top{position:absolute;z-index:20;top:calc(14px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));display:flex;align-items:center;gap:12px;pointer-events:none}
 .sr-top > *{pointer-events:auto}
 .sr-back{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair)}
-.sr-back svg,.sr-rail svg,.sr-unitbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sr-back svg,.sr-rail svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .sr-title{display:flex;flex-direction:column;line-height:1.15;padding:.45rem .9rem;border-radius:12px;background:var(--glass-2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .sr-title b{font-family:var(--serif);font-size:1.3rem;font-weight:700;color:#fff}
 .sr-title small{font-size:.6rem;letter-spacing:.18em;text-transform:uppercase;color:var(--sub)}
-.sr-mode{margin:0 auto;display:flex;padding:4px;border-radius:999px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair);transform:translateX(-60px)}
+.sr-mode{margin:0 auto;display:flex;padding:4px;border-radius:999px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair)}
 .sr-mode button{padding:.55rem 1.3rem;border-radius:999px;font-size:.7rem;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--sub);transition:background .3s,color .3s}
 .sr-mode button.on{background:var(--accent);color:#fff}
 
-/* right rail */
-.sr-rail{position:absolute;z-index:20;right:calc(14px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:16px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair)}
-.sr-rail button{width:52px;height:48px;border-radius:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--txt);transition:background .2s}
+/* clock + more: a pair at the end of the header */
+.sr-rail{display:flex;gap:2px;padding:4px;border-radius:14px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair)}
+.sr-rail button{min-width:56px;height:40px;padding:0 .5rem;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--txt);transition:background .2s}
 .sr-rail button span{font-size:.5rem;letter-spacing:.12em;text-transform:uppercase;color:var(--sub)}
 .sr-rail button:hover{background:rgba(255,255,255,.08)}
 .sr-rail button[aria-pressed="true"]{background:var(--accent)}
 .sr-rail button[aria-pressed="true"] span{color:#fff}
-.sr-rail button:disabled{opacity:.35;cursor:default}
+.sr-rail .sr-morebtn svg{fill:currentColor}
 
 /* hotspots */
 .sr-pins{position:absolute;inset:0;z-index:10;pointer-events:none;overflow:hidden}
@@ -50,13 +50,13 @@
 .sr-pin span{position:absolute;left:50%;top:32px;transform:translateX(-50%);white-space:nowrap;background:var(--glass);color:#fff;font-size:.58rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;padding:.36rem .62rem;border-radius:6px;opacity:0;transition:opacity .2s}
 .sr-pin:hover span,.sr-pin.sel span,.sr-pin:focus-visible span{opacity:1}
 .sr-pin.sel i{outline:2px solid #fff;outline-offset:3px}
-@media (hover:none){.sr-pin span{opacity:1;pointer-events:none}}
+@media (hover:none){.sr-pin span{pointer-events:none}}
 .sr-pin i{animation:sr-breathe 2.6s var(--ease) infinite}
 @keyframes sr-breathe{0%,100%{box-shadow:0 2px 12px rgba(10,20,40,.4),0 0 0 0 rgba(255,255,255,.55)}60%{box-shadow:0 2px 12px rgba(10,20,40,.4),0 0 0 9px rgba(255,255,255,0)}}
 @media (prefers-reduced-motion:reduce){.sr-pin i{animation:none}}
 
 /* cards */
-.sr-card{position:absolute;z-index:25;right:calc(88px + env(safe-area-inset-right));top:76px;width:min(340px,calc(100% - 32px));max-height:calc(100% - 190px);overflow:auto;padding:1.1rem 1.2rem 1.2rem;border-radius:16px;
+.sr-card{position:absolute;z-index:25;right:calc(14px + env(safe-area-inset-right));top:76px;width:min(340px,calc(100% - 32px));max-height:calc(100% - 190px);overflow:auto;padding:1.1rem 1.2rem 1.2rem;border-radius:16px;
   background:rgba(250,248,244,.96);color:var(--ink);box-shadow:0 18px 50px rgba(10,20,40,.3);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:sr-in .35s var(--ease)}
 @keyframes sr-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .sr-card .x,.sr-sheet .x{position:absolute;right:10px;top:8px;width:32px;height:32px;font-size:1.35rem;line-height:1;border-radius:50%;color:var(--muted)}
@@ -73,27 +73,32 @@
 .sr-badge{position:absolute;z-index:15;left:50%;top:76px;transform:translateX(-50%);display:flex;align-items:center;gap:.6rem;padding:.45rem .5rem .45rem 1rem;border-radius:999px;background:var(--glass);font-size:.64rem;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
 .sr-badge button{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.12);font-size:1rem;line-height:1}
 
-/* bottom bar */
-.sr-bottom{position:absolute;z-index:20;left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;pointer-events:none}
+/* bottom bar: the one next step, or the step bar while walking */
+.sr-bottom{position:absolute;z-index:20;left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;pointer-events:none}
 .sr-bottom > *{pointer-events:auto}
-.sr-unitbtn{display:flex;align-items:center;gap:.7rem;padding:.45rem .9rem .45rem .45rem;border-radius:14px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair);text-align:left;flex-shrink:0}
-.sr-unitbtn .tx{display:flex;flex-direction:column;line-height:1.15}
-.sr-unitbtn small{font-size:.55rem;letter-spacing:.18em;text-transform:uppercase;color:var(--sub)}
-.sr-unitbtn b{font-size:.86rem;font-weight:500;max-width:15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sr-unitbtn svg{opacity:.7}
+.sr-next{display:flex;align-items:center;gap:6px;padding:6px;border-radius:18px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--hair);max-width:100%}
+.sr .sr-next button{min-height:46px;padding:.6rem 1.1rem;border-radius:12px;font-size:.68rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.sr .sr-next .pri{background:var(--accent);color:#fff;padding:.6rem 1.6rem;font-size:.74rem}
+.sr .sr-next .quiet{color:var(--sub)}
+.sr .sr-next .quiet:hover{color:#fff;background:rgba(255,255,255,.08)}
+.sr-next p{margin:0;padding:.7rem 1.2rem;font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:#fff;text-align:center}
 .sw{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:500;font-size:.78rem;flex-shrink:0}
-.sr-views{flex:1;min-width:0;display:flex;gap:4px;justify-content:center;overflow-x:auto;scrollbar-width:none;padding:5px;border-radius:14px;background:var(--glass-2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--hair)}
-.sr-views::-webkit-scrollbar{display:none}
-.sr-views button{padding:.6rem .95rem;border-radius:10px;font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--sub);white-space:nowrap;transition:background .25s,color .25s}
-.sr-views button:hover{color:#fff}
-.sr-views button.on{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 0 -2px 0 var(--accent)}
-.sr-cta{flex-shrink:0;padding:.95rem 1.3rem;border-radius:14px;background:var(--accent);color:#fff;font-size:.68rem;font-weight:500;letter-spacing:.18em;text-transform:uppercase}
 
 /* sheets (flat types, floors, info) */
-.sr-sheet{position:absolute;z-index:30;left:calc(14px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom));width:min(360px,calc(100% - 28px));max-height:min(62vh,560px);overflow:auto;padding:1rem;border-radius:16px;
+.sr-sheet{position:absolute;z-index:30;right:calc(14px + env(safe-area-inset-right));top:76px;width:min(360px,calc(100% - 28px));max-height:calc(100% - 170px);overflow:auto;padding:1rem;border-radius:16px;
   background:rgba(14,24,40,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--hair);box-shadow:0 18px 50px rgba(0,0,0,.35);animation:sr-in .3s var(--ease)}
-.sr-sheet.sr-floors{left:auto;right:calc(88px + env(safe-area-inset-right));bottom:auto;top:50%;transform:translateY(-50%);width:260px;animation:none}
-.sr-sheet.sr-info{left:auto;right:calc(88px + env(safe-area-inset-right));bottom:auto;top:76px;width:min(380px,calc(100% - 120px))}
+.sr-sheet.sr-floors{width:260px}
+.sr-sheet.sr-info{width:min(380px,calc(100% - 28px))}
+.sr-sheet.sr-places{right:auto;top:auto;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));width:280px;max-height:calc(100% - 180px);animation:none}
+.sr-more .k{margin:.2rem 0 .5rem}
+.sr-more .chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:1rem}
+.sr .sr-more .chips button{padding:.5rem .8rem;border-radius:999px;border:1px solid var(--hair);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase}
+.sr .sr-more .chips button.on{background:var(--accent);border-color:transparent;color:#fff}
+.sr-more .tools{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.sr .sr-more .tools button,.sr-more .tools a{display:flex;align-items:center;gap:.6rem;padding:.6rem .65rem;border-radius:11px;font-size:.8rem;color:var(--txt);text-align:left;min-height:44px}
+.sr .sr-more .tools button:hover,.sr-more .tools a:hover{background:rgba(255,255,255,.07)}
+.sr .sr-more .tools button[aria-pressed="true"]{background:rgba(255,255,255,.12);box-shadow:inset 3px 0 0 var(--accent)}
+.sr-more .tools svg{width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
 .sr-sheet .hd{position:relative;padding:0 2rem .7rem 0;font-size:.66rem;letter-spacing:.2em;text-transform:uppercase;color:var(--sub)}
 .sr .sr-sheet .x{color:var(--sub);top:-6px;right:-4px}
 .sr-sheet ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
@@ -134,7 +139,7 @@
 
 /* clock: sun, shadows and lights by time of day */
 .sr-rail .sr-timebtn span{font-variant-numeric:tabular-nums;letter-spacing:.04em;font-size:.56rem}
-.sr-sheet.sr-clock{left:auto;right:calc(88px + env(safe-area-inset-right));bottom:auto;top:50%;transform:translateY(-50%);width:min(400px,calc(100% - 120px));max-height:calc(100% - 120px);animation:none}
+.sr-sheet.sr-clock{width:min(400px,calc(100% - 28px))}
 .sr-clock .dialrow{display:flex;gap:1rem;align-items:center}
 .sr-clock .dial{width:176px;height:176px;flex-shrink:0;touch-action:none;cursor:grab;user-select:none}
 .sr-clock .dial .night{fill:rgba(255,255,255,.03);stroke:#2c3d5c;stroke-width:9}
@@ -175,7 +180,7 @@
 .sr-storey button:disabled{opacity:.3}
 .sr .sr-storey button.txt{width:auto;padding:0 .7rem;border-radius:999px;font-size:.58rem;letter-spacing:.14em;text-transform:uppercase}
 @media (max-width:760px){
-  .sr-sheet.sr-clock{left:10px;right:10px;width:auto;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));transform:none;max-height:70vh}
+  .sr-sheet.sr-clock{max-height:70vh}
   .sr-clock .dial{width:150px;height:150px}
   .sr-clock .dialrow{gap:.7rem}
   .sr-storey{font-size:.54rem;max-width:calc(100% - 20px)}
@@ -195,7 +200,7 @@
 .sr-pano .cap b{font-family:var(--serif);font-size:1.15rem;color:#fff}
 .sr-pano .cap small{font-size:.58rem;letter-spacing:.16em;text-transform:uppercase;color:var(--sub)}
 .sr .sr-pano .x{position:absolute;right:calc(16px + env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;background:var(--glass);font-size:1.5rem;color:#fff}
-@media (max-width:760px){.sr-photo .tag{bottom:calc(176px + env(safe-area-inset-bottom));font-size:.5rem}}
+@media (max-width:760px){.sr-photo .tag{bottom:calc(84px + env(safe-area-inset-bottom));font-size:.5rem}}
 
 /* phones: top bar on two rows, the rail tightens, the bottom bar stacks, cards become sheets */
 @media (max-width:760px){
@@ -204,24 +209,24 @@
   .sr-title{flex:1;min-width:0;padding:.35rem .7rem}
   .sr-title b{font-size:1.1rem}
   .sr-title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .sr-mode{order:3;width:100%;transform:none;justify-content:stretch}
+  .sr-mode{order:3;width:100%;justify-content:stretch;margin:0}
   .sr-mode button{flex:1;padding:.5rem}
-  .sr-rail{left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));top:auto;bottom:calc(122px + env(safe-area-inset-bottom));transform:none;flex-direction:row;justify-content:space-between;padding:3px;border-radius:14px}
-  .sr-rail button{flex:1;min-width:0;height:38px}
+  .sr-rail{padding:3px}
   .sr-rail button span{display:none}
-  .sr-bottom{flex-wrap:wrap;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));gap:8px}
-  .sr-views{order:-1;flex-basis:100%;justify-content:flex-start}
-  .sr-unitbtn{flex:1;min-width:0}
-  .sr-unitbtn b{max-width:none}
-  .sr-cta{padding:.9rem 1rem}
-  .sr-card,.sr-sheet,.sr-sheet.sr-floors,.sr-sheet.sr-info{left:10px;right:10px;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));width:auto;max-height:58vh;transform:none;border-radius:18px}
+  .sr-rail button{min-width:44px;height:38px}
+  .sr-bottom{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom))}
+  .sr-next{width:100%;justify-content:center}
+  .sr .sr-next button{padding:.6rem .7rem;font-size:.58rem;letter-spacing:.1em}
+  .sr .sr-next .pri{flex:1;font-size:.66rem;padding:.6rem .8rem}
+  .sr-next p{font-size:.56rem;padding:.7rem .6rem}
+  .sr-card,.sr-sheet,.sr-sheet.sr-floors,.sr-sheet.sr-info,.sr-sheet.sr-places,.sr-sheet.sr-clock{left:10px;right:10px;top:auto;bottom:calc(10px + env(safe-area-inset-bottom));width:auto;max-height:66vh;transform:none;border-radius:18px}
   .sr-card{z-index:35}
   .sr .sr-unitcard .fold{display:grid;place-items:center;position:absolute;right:10px;top:8px;width:34px;height:34px;border-radius:50%;background:var(--paper-2);color:var(--navy)}
   .sr-unitcard .fold svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;transform:rotate(180deg)}
-  .sr-unitcard.min{bottom:calc(172px + env(safe-area-inset-bottom));padding:.7rem 1rem;max-height:none}
+  .sr-unitcard.min{bottom:calc(82px + env(safe-area-inset-bottom));padding:.7rem 1rem;max-height:none}
   .sr-unitcard.min .fold svg{transform:none}
   .sr-unitcard.min h3{font-size:1.2rem;margin:0}
-  .sr-unitcard.min .st,.sr-unitcard.min .ln,.sr-unitcard.min .fine,.sr-unitcard.min .go{display:none}
+  .sr-unitcard.min .st,.sr-unitcard.min .ln,.sr-unitcard.min .fine{display:none}
   .sr-badge{top:118px;font-size:.58rem}
   .sr-toast{top:122px}
 }
@@ -235,8 +240,9 @@
 .sr-sub .row button b{font-size:.66rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
 .sr-sub .row button small{font-size:.56rem;letter-spacing:.06em;opacity:.85}
 .sr .sr-sub .row button.on{background:var(--accent);color:#fff}
-.sr .sr-sub .legend button{flex-direction:row;gap:.45rem;font-size:.64rem;color:var(--txt);padding:.34rem .7rem .34rem .4rem}
-.sr-sub .legend i{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;font-style:normal;font-size:.62rem;font-weight:700;color:#fff}
+.sr-sub .key{display:flex;gap:.9rem;text-transform:none;letter-spacing:.02em;font-size:.66rem;padding:.3rem .8rem .3rem .4rem}
+.sr-sub .key span{display:flex;align-items:center;gap:.35rem}
+.sr-sub .key i{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;font-style:normal;font-size:.6rem;font-weight:700;color:#fff}
 .sr-sub p{margin:0;padding:.3rem .8rem;border-radius:999px;background:var(--glass-2);font-size:.56rem;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .sr-pin.type i{display:grid;place-items:center;width:30px;height:30px;margin:-2px 0 0 -2px;border-radius:9px;background:var(--pin,var(--accent));color:#fff;font-style:normal;font-weight:700;font-size:.8rem;border:2px solid #fff;animation:none}
 .sr-pin.type i::before,.sr-pin.type i::after{display:none}
@@ -244,13 +250,11 @@
 @media (max-width:760px){
   .sr-sub{top:112px;max-width:calc(100% - 16px);gap:4px}
   .sr .sr-sub .row button{padding:.4rem .7rem}
-  .sr-sub .legend button small{display:none}
-  .sr-sub p{font-size:.5rem}
+  .sr-sub .key{font-size:.56rem;gap:.5rem}
 }
-@media (min-width:761px){.sr-sub.rooms{left:calc(16px + env(safe-area-inset-left));transform:none;align-items:flex-start;max-width:calc(100% - 500px)}}
 
 /* stepping from place to place (rooms of a flat, stops of the ground-floor walk) */
-.sr-walk{position:absolute;z-index:16;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:stretch;gap:6px;padding:6px;border-radius:18px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--hair);max-width:calc(100% - 20px)}
+.sr-walk{display:flex;align-items:stretch;gap:6px;padding:6px;border-radius:18px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--hair);max-width:100%}
 .sr .sr-walk button{display:flex;align-items:center;gap:.5rem;padding:.6rem .9rem;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font-size:.66rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;min-height:44px}
 .sr .sr-walk button:hover{background:rgba(255,255,255,.2)}
 .sr .sr-walk button.step.next{background:var(--accent)}
@@ -258,7 +262,8 @@
 .sr-walk button.next svg{transform:rotate(180deg)}
 .sr-walk button.step span{max-width:11em;overflow:hidden;text-overflow:ellipsis}
 .sr .sr-walk button.out{background:none;border:1px solid var(--hair);color:var(--sub)}
-.sr-walk .cur{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 1rem;min-width:9.5em;text-align:center}
+.sr .sr-walk button.cur{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:0;padding:.3rem 1rem;min-width:9.5em;text-align:center;background:none;text-transform:none;letter-spacing:0}
+.sr .sr-walk button.cur:hover{background:rgba(255,255,255,.08)}
 .sr-walk .cur small{font-size:.5rem;letter-spacing:.16em;text-transform:uppercase;color:var(--sub);white-space:nowrap}
 .sr-walk .cur b{font-size:.86rem;font-weight:600;color:#fff;white-space:nowrap}
 .sr-walk .cur em{font-style:normal;font-size:.56rem;color:var(--sub);white-space:nowrap;max-width:22em;overflow:hidden;text-overflow:ellipsis}
@@ -268,17 +273,13 @@
 .sr-pin.go span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:.5rem;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(255,255,255,.25)}
 .sr-pin.go:hover span{background:var(--accent)}
 .sr-pin.go:hover span::before{background:#fff}
-.sr .sr-card .go.pri{background:var(--accent);color:#fff;margin-bottom:.5rem}
-.sr-walkcta{top:auto;bottom:calc(84px + env(safe-area-inset-bottom));padding:.35rem}
-.sr .sr-walkcta button.txt{width:auto;height:auto;padding:.6rem 1.1rem;border-radius:999px;background:var(--accent);color:#fff;font-size:.64rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
 @media (max-width:760px){
-  .sr-walk{bottom:calc(178px + env(safe-area-inset-bottom));gap:4px;padding:4px;width:calc(100% - 16px)}
+  .sr-walk{gap:4px;padding:4px;width:100%}
   .sr .sr-walk button{padding:.5rem .6rem;font-size:.56rem}
   .sr .sr-walk button.step span{display:none}
-  .sr-walk .cur{flex:1;min-width:0;padding:0 .4rem}
+  .sr .sr-walk button.cur{flex:1;min-width:0;padding:0 .4rem}
   .sr-walk .cur b{font-size:.76rem}
   .sr-walk .cur em{display:none}
-  .sr-walkcta{bottom:calc(178px + env(safe-area-inset-bottom))}
   .sr-pin.go span{font-size:.54rem;padding:.42rem .6rem}
 }
 

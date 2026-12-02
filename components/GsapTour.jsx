@@ -147,9 +147,8 @@ export default function GsapTour({ slug }) {
               {p.facts.map(([v, l]) => <li key={l} className="gs-fact"><b>{v}</b>{l}</li>)}
             </ul>
             <p className="gs-sub copy">{p.blurb}</p>
-            <Link className="gs-sub gs-showroom" href={`${p.href}/showroom`}>Open the 3D showroom →</Link>
           </div>
-          <a className="cue" href={`#${steps[0].id}`}>Start the virtual tour <i /></a>
+          <a className="cue" href={`#${steps[0].id}`}>Scroll to start the tour <i /></a>
         </section>
 
         {steps.map((s, i) => {
@@ -195,7 +194,6 @@ export default function GsapTour({ slug }) {
             <div className="gs-next">
               <Link className="cta" href={`${p.href}/showroom`}>Explore in the 3D showroom</Link>
               <Link className="ghost" href={next.href}>Next project: {next.name} →</Link>
-              <Link className="ghost" href="/">All projects</Link>
             </div>
             <p className="disclaimer">The 3D model is generated from the architect’s AutoCAD drawings (plans, section and elevations) and furnished from the furniture and electrical layout; it is indicative. Specifications, layouts and areas are subject to the agreement and to approval of the authorities. Furniture: Poly Haven and Kenney (CC0).</p>
             <p className="fine">Virtual tour · {p.name} · {p.developer}</p>
