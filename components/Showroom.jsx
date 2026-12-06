@@ -83,7 +83,7 @@ export default function Showroom({ slug }) {
     return { type: u.id, sx, sz, key: `${u.id}:${sx},${sz}`, at: [x, z], side: `${z < 0 ? 'north' : 'south'}-${x < 0 ? 'west' : 'east'}`, color: FLAT_COLORS[i % FLAT_COLORS.length] };
   })) : []), [p, flatLevels]);
   const roomList = useMemo(() => {
-    const NAME = { living: 'Living / dining', kitchen: 'Kitchen', bedroom: 'Bedroom', toilet: 'Toilet', alcove: 'Alcove', dining: 'Dining', study: 'Study', balcony: 'Balcony' };
+    const NAME = { living: 'Living / dining', kitchen: 'Kitchen', bedroom: 'Bedroom', toilet: 'Toilet', alcove: 'Kitchen alcove', dining: 'Dining', study: 'Study', balcony: 'Balcony' };
     const ORDER = ['living', 'dining', 'kitchen', 'alcove', 'bedroom', 'study', 'toilet', 'balcony'];
     const rs = rooms.filter((r) => r.cat !== 'passage' && r.size[0] * r.size[1] > 1).sort((a, b) => (ORDER.indexOf(a.cat) + 99) % 99 - (ORDER.indexOf(b.cat) + 99) % 99 || b.size[0] * b.size[1] - a.size[0] * a.size[1]);
     const n = {}, tot = {}; rs.forEach((r) => { tot[r.cat] = (tot[r.cat] || 0) + 1; });
@@ -645,7 +645,7 @@ export default function Showroom({ slug }) {
   // a small plan of the open flat for the list of places: its rooms, and where the visitor stands
   const plan = (() => {
     if (!(mode === 'unit' && flat && room && rooms.length)) return null;
-    const SHORT = { living: 'Living', kitchen: 'Kitchen', bedroom: 'Bed', toilet: 'WC', alcove: 'Alcove', dining: 'Dining', study: 'Study', balcony: 'Balcony' };
+    const SHORT = { living: 'Living', kitchen: 'Kitchen', bedroom: 'Bed', toilet: 'WC', alcove: 'Kitchen alcove', dining: 'Dining', study: 'Study', balcony: 'Balcony' };
     const rs = rooms.map((r) => { const w = r.size[0], h = r.size[1], l = roomList.find((x) => x.key === r.key);
       return { key: r.key, x: r.c[0] * flat.sx - w / 2, y: r.c[1] * flat.sz - h / 2, w, h, go: !!l, label: l && Math.min(w, h) > 0.9 ? (SHORT[r.cat] || '') + (/\d$/.test(l.label) ? ' ' + l.label.slice(-1) : '') : '' }; });
     const x0 = Math.min(...rs.map((r) => r.x)) - 0.3, y0 = Math.min(...rs.map((r) => r.y)) - 0.3, x1 = Math.max(...rs.map((r) => r.x + r.w)) + 0.3, y1 = Math.max(...rs.map((r) => r.y + r.h)) + 0.3;

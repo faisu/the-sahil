@@ -202,10 +202,12 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
   model the first time a room is entered (about 0.1 s): 8 cm cells, blocked by anything standing between 0.15 and 1.8 m
   above the floor (walls, door leaves, furniture, fittings), grown by 12 cm so the eye never touches a surface.
   **Rooms join wherever the model has an open doorway**, so a flat is walked from room to room through its doors
-  (flats A and C: every room; flat B: every room except the second kitchen "Alcove 2", which the drawing walls off from
-  the rest of the flat and which is reached from the room list only). The flat models were rebuilt on 7 Dec 2026 with
+  in all three flats. The flat models were rebuilt on 7 Dec 2026 with
   the door openings cut (`tools/dadamiya/units.py`, `plan.py`). A tap on the floor of a room that cannot be reached on
   foot, the step bar, the room list and the plan step into that room instead.
+  Flat B is an L (`outline`): the alcove east of the shaft belongs to the flat across the axis, which is not a plain
+  mirror there. `outlineAcross` is that flat's footprint for the flat picker, and `finish.turn` puts this flat's alcove,
+  turned half round about the shaft, into the furnished typical floor.
   The places sheet shows a small plan of the flat with a marker for where the visitor stands and looks; a room on the
   plan is a button. The ground-floor walk keeps its fixed stops.
 - ground-floor walk (`project.groundTour`, Krishna Kaveri): eye-level stops on the stilt taken from the labels of the
