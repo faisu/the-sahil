@@ -89,7 +89,7 @@
   background:rgba(14,24,40,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--hair);box-shadow:0 18px 50px rgba(0,0,0,.35);animation:sr-in .3s var(--ease)}
 .sr-sheet.sr-floors{width:260px}
 .sr-sheet.sr-info{width:min(380px,calc(100% - 28px))}
-.sr-sheet.sr-places{right:auto;top:auto;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));width:280px;max-height:calc(100% - 180px);animation:none}
+.sr-sheet.sr-places{right:auto;top:auto;left:50%;transform:translateX(-50%);bottom:calc(98px + env(safe-area-inset-bottom));width:280px;max-height:calc(100% - 190px);animation:none}
 .sr-more .k{margin:.2rem 0 .5rem}
 .sr-more .chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:1rem}
 .sr .sr-more .chips button{padding:.5rem .8rem;border-radius:999px;border:1px solid var(--hair);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase}
@@ -286,3 +286,15 @@
 /* a short dip to dark while stepping between standing points (no glide through walls) */
 .sr-fade{position:absolute;inset:0;z-index:5;background:#0d1016;opacity:0;pointer-events:none;transition:opacity .2s ease}
 .sr-fade.on{opacity:1}
+
+/* free walking: a ripple where the floor was tapped, and the plan of the flat in the list of places */
+.sr-tap{position:absolute;z-index:9;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 2px var(--accent);pointer-events:none;animation:sr-tap .7s var(--ease) forwards}
+@keyframes sr-tap{from{opacity:.95;transform:scale(.25)}to{opacity:0;transform:scale(1)}}
+.sr-plan{display:block;width:100%;max-height:230px;margin:0 0 .7rem}
+.sr-plan rect{fill:rgba(255,255,255,.07);stroke:rgba(255,255,255,.4);stroke-width:.045}
+.sr-plan .go{cursor:pointer}
+.sr-plan .go:hover rect{fill:rgba(255,255,255,.16)}
+.sr-plan .on rect{fill:color-mix(in srgb,var(--accent) 45%,transparent);stroke:#fff}
+.sr-plan text{fill:#fff;font-size:.34px;text-anchor:middle;dominant-baseline:central;pointer-events:none;letter-spacing:.02px}
+.sr-plan .me path{fill:var(--accent);stroke:#fff;stroke-width:.05}
+.sr-plan .me circle{fill:#fff;stroke:var(--accent);stroke-width:.07}

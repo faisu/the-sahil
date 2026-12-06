@@ -99,6 +99,11 @@ export default function Showroom({ slug }) {
     setFade(true); hopT.current = setTimeout(() => { move(); hopT.current = setTimeout(() => setFade(false), 90); }, 190); };
   const [stop, setStop] = useState(null);               // index of the stop stood at, null = not on the walk
   const yOf = useCallback((k) => (p.levels.find((l) => l[0] === k) || [0, 0])[1], [p]);
+  // free walking inside the open flat: the eye moves over the flat's walkable floor (lib/walk.js)
+  const walk = useRef(null);        // { map, x, z }: where the visitor stands, in the flat's own frame
+  const walkPath = useRef(null), walkRaf = useRef(0), held = useRef(new Set()), walkFns = useRef({}), meEl = useRef(null);
+  const live = useRef({});          // what the input handlers need of the current render
+  const [tap, setTap] = useState(null);   // where the floor was tapped: a ripple at that spot
   const [level, setLevel] = useState(null);        // exterior x-ray cut at a level
   const [hour, setHour] = useState(p.hour ?? 11);             // local clock time (IST), hours
   const [doy, setDoy] = useState(() => dayOfYear());   // day of the year: the sun's path follows the season
@@ -165,13 +170,67 @@ export default function Showroom({ slug }) {
     });
   }, []);
 
+  // ---------- walking ----------
+  live.current = { flat, room, intLevel, roomList, mode };
+  // put the eye at a point of the flat and keep the room name in step with where it stands
+  const standAt = useCallback((x, z) => {
+    const w = walk.current, L = live.current, o = cam.current; if (!w || !L.flat || !o) return;
+    w.x = x; w.z = z; o.tx = x * L.flat.sx; o.tz = z * L.flat.sz; push();
+    const k = w.map.roomAt(x, z);
+    if (k && k !== L.room && L.roomList.some((r) => r.key === k)) { L.room = k; setRoom(k); }
+  }, [push]);
+  // one loop for both ways of moving: held keys (W A S D, arrows) and the legs of a tapped path
+  const walkLoop = useCallback(() => {
+    cancelAnimationFrame(walkRaf.current);
+    let t0 = performance.now();
+    const tick = (t) => {
+      const w = walk.current, L = live.current, o = cam.current;
+      if (!w || !o || !inside.current || L.mode !== 'unit' || !L.flat || !L.room) { walkPath.current = null; held.current.clear(); return; }
+      const dt = Math.min(0.05, (t - t0) / 1000); t0 = t;
+      const K = held.current; let busy = false;
+      const f = (K.has('w') || K.has('arrowup') ? 1 : 0) - (K.has('s') || K.has('arrowdown') ? 1 : 0), sd = (K.has('d') ? 1 : 0) - (K.has('a') ? 1 : 0), turn = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0);
+      if (turn) { o.theta += turn * 1.7 * dt; busy = true; if (!f && !sd) push(); }
+      if (f || sd) {
+        walkPath.current = null;
+        // the way the eye looks, on the floor; a copy of a flat is mirrored, so is the step
+        const fx = -Math.cos(o.theta), fz = -Math.sin(o.theta), v = (1.7 * dt) / Math.hypot(f, sd);
+        const [nx, nz] = w.map.step(w.x, w.z, (fx * f - fz * sd) * v * L.flat.sx, (fz * f + fx * sd) * v * L.flat.sz);
+        standAt(nx, nz); busy = true;
+      } else if (walkPath.current?.length) {
+        let left = 2.1 * dt, x = w.x, z = w.z;
+        while (left > 0 && walkPath.current.length) {
+          const [px, pz] = walkPath.current[0], d = Math.hypot(px - x, pz - z);
+          if (d <= left) { x = px; z = pz; left -= d; walkPath.current.shift(); } else { x += ((px - x) / d) * left; z += ((pz - z) / d) * left; left = 0; }
+        }
+        standAt(x, z); busy = true;
+      }
+      if (busy) walkRaf.current = requestAnimationFrame(tick);
+    };
+    walkRaf.current = requestAnimationFrame(tick);
+  }, [push, standAt]);
+  // a tap in the room: walk to that spot of the floor (or as near to it as a person can stand)
+  const walkTo = (cx, cy) => {
+    const s = api.current, w = walk.current, L = live.current; if (!s || !w || !L.flat || L.mode !== 'unit' || !L.room) return;
+    if (camTween.current?.isActive()) return;
+    const pt = s.pick(cx, cy); if (!pt || pt[1] - yOf(L.intLevel) > 2.2) return;
+    const px = pt[0] * L.flat.sx, pz = pt[2] * L.flat.sz, onFloor = Math.abs(pt[1] - yOf(L.intLevel)) < 0.12;
+    // a tap on another room's own floor, with no way there on foot (the model has no open doorway between the two): step into that room
+    const k = onFloor ? w.map.roomAt(px, pz) : null, there = k && k !== L.room && w.map.nearest(px, pz, 0.6);
+    const tgt = w.map.nearest(px, pz, 1.0, [w.x, w.z]);
+    const way = tgt && (!there || w.map.path(w.x, w.z, there[0], there[1])) ? w.map.path(w.x, w.z, tgt[0], tgt[1]) : null;
+    if (!way) { if (there && L.roomList.some((r) => r.key === k)) walkFns.current.enter(k); return; }
+    walkPath.current = way; setTap({ x: cx, y: cy, k: performance.now() }); walkLoop();
+  };
+  walkFns.current = { walkTo, walkLoop, enter: (k) => selectRoom(k) };
+  useEffect(() => () => cancelAnimationFrame(walkRaf.current), []);
+
   // ---------- stage ----------
   useEffect(() => {
     const narrow = matchMedia('(max-width: 760px)').matches;
     const fx0 = new URLSearchParams(location.search).get('fx');   // ?fx=off|low|mid|high pins the image-effects tier (testing)
     const s = createProjectStage(stageEl.current, p, { narrow, drag: false, maxDpr: narrow ? 1.5 : 1.75, real: true, shadows: true, fx: ['off', 'low', 'mid', 'high'].includes(fx0) ? fx0 : null });
     api.current = s;
-    window.__showroom = { stage: s, cam };   // inspection hook for screenshot tooling, like window.__tour
+    window.__showroom = { stage: s, cam, walk };   // inspection hook for screenshot tooling, like window.__tour
     setCanFull(!!document.fullscreenEnabled);
 
     // deep link: ?view=terrace | ?unit=A | ?level=F02 | ?storey=F03, &t=18.5 (clock hours) &d=172 (day of year); &night=1 = 20:30
@@ -230,13 +289,20 @@ export default function Showroom({ slug }) {
     };
     const up = (e) => {
       // a tap (no drag) on a flat block opens that flat
-      if (e.type === 'pointerup' && pts.size === 1 && moved < 6 && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) { const f = api.current?.pickFlat(e.clientX, e.clientY); if (f) tapFlat.current?.(f.key); }
+      if (e.type === 'pointerup' && pts.size === 1 && moved < 6 && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) { if (inside.current) walkFns.current.walkTo?.(e.clientX, e.clientY); else { const f = api.current?.pickFlat(e.clientX, e.clientY); if (f) tapFlat.current?.(f.key); } }
       pts.delete(e.pointerId); if (!pts.size) el.classList.remove('dragging'); if (pts.size === 1) { const [only] = pts.values(); pts.clear(); pts.set(e.pointerId, only); } };
     const wheel = (e) => { e.preventDefault(); touch(); const [lo, hi] = lim(); const o = cam.current;
       if (inside.current) o.fov = Math.max(40, Math.min(88, o.fov + e.deltaY * 0.03)); else o.r = Math.max(lo, Math.min(hi, o.r * Math.exp(e.deltaY * 0.0012))); push(); };
     const hover = (e) => { if (pts.size || e.pointerType !== 'mouse') return; const s = api.current; if (!s || s.state.flats < 0.5) return; const f = s.pickFlat(e.clientX, e.clientY); const k = f?.key || null; if (s.state.flatHot !== k) { s.set({ flatHot: k }); el.style.cursor = k ? 'pointer' : ''; } };
     const key = (e) => {
       if (e.target.closest?.('input,textarea')) return;
+      // standing in a flat: W A S D and the up / down arrows walk, left / right turn
+      const lk = e.key.toLowerCase();
+      if (inside.current && walk.current && live.current.mode === 'unit' && live.current.room && !e.metaKey && !e.ctrlKey && !e.altKey && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(lk)) {
+        e.preventDefault(); if (camTween.current?.isActive()) return;
+        if (!held.current.has(lk)) { held.current.add(lk); setInteracted(true); setSpin(false); walkFns.current.walkLoop(); }
+        return;
+      }
       const o = cam.current; let hit = true;
       const ins = inside.current;
       if (e.key === 'ArrowLeft') o.theta -= 0.12; else if (e.key === 'ArrowRight') o.theta += 0.12;
@@ -248,9 +314,10 @@ export default function Showroom({ slug }) {
     };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointermove', hover);
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', wheel, { passive: false }); addEventListener('keydown', key);
+    const keyUp = (e) => held.current.delete(e.key.toLowerCase()), keysOff = () => held.current.clear();
+    el.addEventListener('wheel', wheel, { passive: false }); addEventListener('keydown', key); addEventListener('keyup', keyUp); addEventListener('blur', keysOff);
     return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointermove', hover); el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up); el.removeEventListener('wheel', wheel); removeEventListener('keydown', key); };
+      el.removeEventListener('pointercancel', up); el.removeEventListener('wheel', wheel); removeEventListener('keydown', key); removeEventListener('keyup', keyUp); removeEventListener('blur', keysOff); };
   }, [push]);
 
   // the drag hint goes once the visitor has had time to read it
@@ -349,6 +416,13 @@ export default function Showroom({ slug }) {
     return off;
   }, [pins, typY, pinY]);
 
+  // the dot on the plan follows the eye while the list of places is open
+  useEffect(() => {
+    const s = api.current; if (!s || sheet !== 'places') return;
+    const upd = () => { const o = cam.current, el = meEl.current; if (o && el) el.setAttribute('transform', `translate(${o.tx} ${o.tz}) rotate(${(Math.atan2(-Math.sin(o.theta), -Math.cos(o.theta)) * 180) / Math.PI + 90})`); };
+    const off = s.onFrame(upd); upd(); return off;
+  }, [sheet, room]);
+
   // ---------- actions ----------
   const writeUrl = (params) => {
     const q = new URLSearchParams();
@@ -422,11 +496,16 @@ export default function Showroom({ slug }) {
     const y0 = yOf(intLevel);
     if (r.walk) {
       // stand on the free floor of the room, facing its furniture
-      const x = r.stand[0] * flat.sx, z = r.stand[1] * flat.sz, dx = r.look[0] * flat.sx, dz = r.look[1] * flat.sz;
+      // the walkable floor of this flat is worked out the first time a room is entered
+      if (!walk.current || walk.current.type !== flat.type) { const map = s.unitWalk(flat.type); walk.current = map ? { map, type: flat.type, x: r.stand[0], z: r.stand[1] } : null; }
+      walkPath.current = null; held.current.clear();
+      const st = walk.current?.map.start[r.key] || r.stand;
+      if (walk.current) { walk.current.x = st[0]; walk.current.z = st[1]; }
+      const x = st[0] * flat.sx, z = st[1] * flat.sz, dx = r.look[0] * flat.sx, dz = r.look[1] * flat.sz;
       const small = r.size[0] * r.size[1] < 5;
       // the eye turns about a point 2 cm ahead of it, so it stays on the standing point and never backs into a wall
       const dl = Math.hypot(dx, dz) || 1, R = 0.02;
-      const to = { tx: x + (dx / dl) * R, ty: y0 + 1.5, tz: z + (dz / dl) * R, theta: Math.atan2(-dz, -dx), phi: small ? 0.12 : 0.07, r: R, fov: small ? 84 : 76 };
+      const to = { tx: x, ty: y0 + 1.5, tz: z, theta: Math.atan2(-dz, -dx), phi: small ? 0.12 : 0.07, r: R, fov: small ? 84 : 76 };
       if (inside.current && room) hop(() => flyTo(to, { duration: 0 }));      // already standing in a room: step, do not fly through the wall
       else flyTo(to, { duration: 1.4 });
       inside.current = true;
@@ -560,8 +639,17 @@ export default function Showroom({ slug }) {
   const nav = (() => {
     if (mode === 'ground' && stop != null && groundStops) return { kicker: 'Ground floor', list: groundStops.map((g, i) => ({ key: i, label: g.label })), i: stop, note: groundStops[stop].note, go: (k) => selectGround(k), exit: () => selectView('entrance'), exitLabel: 'End walk' };
     if (mode === 'unit' && flat && room) { const i = roomList.findIndex((r) => r.key === room); if (i < 0) return null;
-      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: roomList[i].walk ? 'Drag to look around' : 'Seen from above', go: (k) => selectRoom(k), exit: () => selectRoom(null), exitLabel: 'Whole flat' }; }
+      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: inside.current ? (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches ? 'Tap the floor to walk · drag to look' : 'Click the floor or use W A S D · drag to look') : 'Seen from above', go: (k) => selectRoom(k), exit: () => selectRoom(null), exitLabel: 'Whole flat' }; }
     return null;
+  })();
+  // a small plan of the open flat for the list of places: its rooms, and where the visitor stands
+  const plan = (() => {
+    if (!(mode === 'unit' && flat && room && rooms.length)) return null;
+    const SHORT = { living: 'Living', kitchen: 'Kitchen', bedroom: 'Bed', toilet: 'WC', alcove: 'Alcove', dining: 'Dining', study: 'Study', balcony: 'Balcony' };
+    const rs = rooms.map((r) => { const w = r.size[0], h = r.size[1], l = roomList.find((x) => x.key === r.key);
+      return { key: r.key, x: r.c[0] * flat.sx - w / 2, y: r.c[1] * flat.sz - h / 2, w, h, go: !!l, label: l && Math.min(w, h) > 0.9 ? (SHORT[r.cat] || '') + (/\d$/.test(l.label) ? ' ' + l.label.slice(-1) : '') : '' }; });
+    const x0 = Math.min(...rs.map((r) => r.x)) - 0.3, y0 = Math.min(...rs.map((r) => r.y)) - 0.3, x1 = Math.max(...rs.map((r) => r.x + r.w)) + 0.3, y1 = Math.max(...rs.map((r) => r.y + r.h)) + 0.3;
+    return { rooms: rs, box: `${x0} ${y0} ${x1 - x0} ${y1 - y0}` };
   })();
   const curUnit = unit ? p.units.find((u) => u.id === unit) : null;
   // the one next step for the stage the visitor is at (shown when not walking)
@@ -643,6 +731,7 @@ export default function Showroom({ slug }) {
         </nav>
       </header>
 
+      {tap && <i key={tap.k} className="sr-tap" style={{ left: tap.x, top: tap.y }} aria-hidden="true" />}
       <div className="sr-pins" aria-label="Hotspots" style={photo && still ? { display: 'none' } : undefined}>
         {pins.map((h) => (
           <button type="button" key={(h.abs ? 'g:' : mode === 'interior' ? 'f:' : 'e:') + h.id} ref={(n) => { pinsEl.current[h.id] = n; }}
@@ -743,6 +832,17 @@ export default function Showroom({ slug }) {
       {sheet === 'places' && nav && (
         <div className="sr-sheet sr-places" role="dialog" aria-label="Places to step to">
           <div className="hd"><b>{nav.kicker}</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
+          {plan && (
+            <svg className="sr-plan" viewBox={plan.box} role="group" aria-label="Plan of the flat: you are at the dot">
+              {plan.rooms.map((r) => (
+                <g key={r.key} className={`${r.go ? 'go' : ''}${r.key === room ? ' on' : ''}`} onClick={r.go ? () => { setSheet(null); nav.go(r.key); } : undefined}>
+                  <rect x={r.x} y={r.y} width={r.w} height={r.h} rx="0.08" />
+                  {r.label && <text x={r.x + r.w / 2} y={r.y + r.h / 2}>{r.label}</text>}
+                </g>
+              ))}
+              <g ref={meEl} className="me"><path d="M0 -0.62 L0.3 0.1 L-0.3 0.1 Z" /><circle r="0.2" /></g>
+            </svg>
+          )}
           <ul>
             {nav.list.map((x, i) => (
               <li key={x.key}><button type="button" className={i === nav.i ? 'on' : ''} onClick={() => { setSheet(null); nav.go(x.key); }}><span className="tx"><b>{x.label}</b></span></button></li>

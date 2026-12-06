@@ -195,6 +195,19 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
   the list of all places), and signposts (`.sr-pin.go`) mark the nearest other places that can be seen from there
   (`stage.sight()`: none through walls); all come from one `nav` list in `components/Showroom.jsx`. The
   unit models carry a `Lobby` node (a stub of the lift lobby beyond the main door) that is shown only from inside
+- **walking inside a flat** (`lib/walk.js`, Krishna Kaveri flats A, B, C): inside a room the visitor walks freely at eye
+  height. Tap or click a spot on the floor to walk there (shortest way round the furniture), drag to look, pinch or wheel
+  to zoom; on a keyboard W A S D or the up/down arrows walk and the left/right arrows turn. There is no on-screen
+  joystick: tap-to-walk works with one thumb and adds no control. The walkable floor is worked out from the flat's own
+  model the first time a room is entered (about 0.1 s): 8 cm cells, blocked by anything standing between 0.15 and 1.8 m
+  above the floor (walls, door leaves, furniture, fittings), grown by 12 cm so the eye never touches a surface.
+  **Rooms join wherever the model has an open doorway**, so a flat is walked from room to room through its doors
+  (flats A and C: every room; flat B: every room except the second kitchen "Alcove 2", which the drawing walls off from
+  the rest of the flat and which is reached from the room list only). The flat models were rebuilt on 7 Dec 2026 with
+  the door openings cut (`tools/dadamiya/units.py`, `plan.py`). A tap on the floor of a room that cannot be reached on
+  foot, the step bar, the room list and the plan step into that room instead.
+  The places sheet shows a small plan of the flat with a marker for where the visitor stands and looks; a room on the
+  plan is a button. The ground-floor walk keeps its fixed stops.
 - ground-floor walk (`project.groundTour`, Krishna Kaveri): eye-level stops on the stilt taken from the labels of the
   stilt floor plan (`at: [x, z]`, `look` = compass heading, optional `pitch` up), reached from "Walk the ground floor"
   beside the next step on the exterior, or from More; same bar and signposts; share link `?walk=<stop id>`
