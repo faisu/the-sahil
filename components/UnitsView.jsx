@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { initUnits, floorInfo, FLOOR_GROUPS } from '@/lib/units';
 import { LEVELS } from '@/lib/scene';
 import Pic from './Pic';
+import ThumbSticks from './ThumbSticks';
 
 const tagClass = (t) => (/sea/i.test(t) ? 'sea' : /refuge/i.test(t) ? 'refuge' : 'amen');
 const shortNo = (l) => (l === 'T' || l === 'G' || l === 'B' ? l : String(+l.slice(1)));
@@ -58,6 +59,7 @@ export default function UnitsView() {
         <div className="viewer">
           <div className="vprogress"><i /></div>
           <canvas id="units-stage" aria-label="Interactive 3D floor stack of The Sahil" />
+          <ThumbSticks className="ts-dark units-sticks" left="Zoom" right="Orbit" onFrame={(v, dt) => root.current?.__sticks?.(v, dt)} />
           <div className="toolbar">
             <div className="grp" role="group" aria-label="View">
               <button type="button" data-mode="tower" aria-pressed="true">Tower</button>

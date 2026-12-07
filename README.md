@@ -210,6 +210,23 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
   turned half round about the shaft, into the furnished typical floor.
   The places sheet shows a small plan of the flat with a marker for where the visitor stands and looks; a room on the
   plan is a button. The ground-floor walk keeps its fixed stops.
+- **thumbsticks on phones** (`components/ThumbSticks.jsx`, styles at the end of `app/globals.css`): on a touch device
+  every free-camera 3D view has two translucent sticks in the bottom corners, as on a game pad. Each tracks its own
+  finger, so both work at once; a dead zone at the centre, a squared response and easing keep the view from jerking.
+  Nothing is drawn where there is a mouse (`?sticks=1` shows them anywhere for testing, `?sticks=0` hides them).
+  What they do: inside a flat and on the ground floor the left stick walks and the right one looks; around the model
+  (exterior, floors, exploded view, a whole flat, Mansouza) the right stick orbits and the left one zooms (up / down)
+  and slides the view sideways; in the 360° still and the Sahil floor viewer the right stick turns and the left zooms.
+  Tap-to-walk, drag, pinch and the step bar keep working beside them. The scroll tours (home, the three project
+  pages) have no sticks: their camera follows the scroll and a stick would fight it.
+  Phone on its side (`orientation:landscape` and under 520 px tall in `app/showroom.css`): the header shrinks to one
+  thin row, the sticks take the corners and the step bar fits between them. Upright: the sticks sit above the step
+  bar. There is no "rotate your phone" prompt; both ways work. Sticks hide while a sheet, a card, the tips or a
+  rendered still is open.
+- **walking the ground floor** (`groundWalk` in `lib/projectStage.js`): the stops of the ground-floor walk are now
+  places to walk from. The walkable ground is worked out once from the loaded model inside the plot (compound wall,
+  columns, walls, parked cars block), and again when the detail model arrives. Rooms behind a closed door in the
+  model (lobby and lift lobbies, chowk, fitness centre, society office) are their own islands, reached by the step bar.
 - ground-floor walk (`project.groundTour`, Krishna Kaveri): eye-level stops on the stilt taken from the labels of the
   stilt floor plan (`at: [x, z]`, `look` = compass heading, optional `pitch` up), reached from "Walk the ground floor"
   beside the next step on the exterior, or from More; same bar and signposts; share link `?walk=<stop id>`

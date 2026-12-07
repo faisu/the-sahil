@@ -10,6 +10,7 @@ import { showroomViews, unitOrbit, levelOrbit, facadeLevelOrbit, fromOrbit, exte
 import { FLAT_COLORS } from '../lib/flatColors.js';
 import { sunTimes, dayOfYear } from '@/lib/atmosphere';
 import SunClock from '@/components/SunClock';
+import ThumbSticks from './ThumbSticks';
 import PanoView from '@/components/PanoView';
 
 // Full-screen 3D showroom for a Dadamiya project: free orbit with pinch / wheel zoom, camera
@@ -103,6 +104,7 @@ export default function Showroom({ slug }) {
   const walk = useRef(null);        // { map, x, z }: where the visitor stands, in the flat's own frame
   const walkPath = useRef(null), walkRaf = useRef(0), held = useRef(new Set()), walkFns = useRef({}), meEl = useRef(null);
   const live = useRef({});          // what the input handlers need of the current render
+  const [, setFoot] = useState(false);   // the ground stop stood at can be walked from (redraws the stick labels)
   const [tap, setTap] = useState(null);   // where the floor was tapped: a ripple at that spot
   const [level, setLevel] = useState(null);        // exterior x-ray cut at a level
   const [hour, setHour] = useState(p.hour ?? 11);             // local clock time (IST), hours
@@ -171,21 +173,28 @@ export default function Showroom({ slug }) {
   }, []);
 
   // ---------- walking ----------
-  live.current = { flat, room, intLevel, roomList, mode };
+  live.current = { flat, room, intLevel, roomList, mode, stop };
+  // whose floor is walked: the open flat's (a copy may be mirrored), or the ground floor's; null when not on foot
+  const GROUND = useRef({ sx: 1, sz: 1, ground: true }).current;
+  const walker = (L) => (L.mode === 'unit' && L.flat && L.room ? L.flat : L.mode === 'ground' && L.stop != null && walk.current?.type === 'ground' ? GROUND : null);
   // put the eye at a point of the flat and keep the room name in step with where it stands
   const standAt = useCallback((x, z) => {
-    const w = walk.current, L = live.current, o = cam.current; if (!w || !L.flat || !o) return;
-    w.x = x; w.z = z; o.tx = x * L.flat.sx; o.tz = z * L.flat.sz; push();
+    const w = walk.current, L = live.current, o = cam.current, f = walker(L); if (!w || !f || !o) return;
+    w.x = x; w.z = z; o.tx = x * f.sx; o.tz = z * f.sz; push();
+    if (f.ground) return;
     const k = w.map.roomAt(x, z);
     if (k && k !== L.room && L.roomList.some((r) => r.key === k)) { L.room = k; setRoom(k); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [push]);
   // one loop for both ways of moving: held keys (W A S D, arrows) and the legs of a tapped path
+  // the ground map is made again when the rest of the model has arrived: carry on with the newer one
+  const freshGround = () => { const w = walk.current, m = w?.type === 'ground' ? api.current?.groundWalk() : null; if (m && m !== w.map && m.isFree(w.x, w.z)) w.map = m; };
   const walkLoop = useCallback(() => {
-    cancelAnimationFrame(walkRaf.current);
+    cancelAnimationFrame(walkRaf.current); freshGround();
     let t0 = performance.now();
     const tick = (t) => {
-      const w = walk.current, L = live.current, o = cam.current;
-      if (!w || !o || !inside.current || L.mode !== 'unit' || !L.flat || !L.room) { walkPath.current = null; held.current.clear(); return; }
+      const w = walk.current, L = live.current, o = cam.current, fr = walker(L);
+      if (!w || !o || !inside.current || !fr) { walkPath.current = null; held.current.clear(); return; }
       const dt = Math.min(0.05, (t - t0) / 1000); t0 = t;
       const K = held.current; let busy = false;
       const f = (K.has('w') || K.has('arrowup') ? 1 : 0) - (K.has('s') || K.has('arrowdown') ? 1 : 0), sd = (K.has('d') ? 1 : 0) - (K.has('a') ? 1 : 0), turn = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0);
@@ -194,7 +203,7 @@ export default function Showroom({ slug }) {
         walkPath.current = null;
         // the way the eye looks, on the floor; a copy of a flat is mirrored, so is the step
         const fx = -Math.cos(o.theta), fz = -Math.sin(o.theta), v = (1.7 * dt) / Math.hypot(f, sd);
-        const [nx, nz] = w.map.step(w.x, w.z, (fx * f - fz * sd) * v * L.flat.sx, (fz * f + fx * sd) * v * L.flat.sz);
+        const [nx, nz] = w.map.step(w.x, w.z, (fx * f - fz * sd) * v * fr.sx, (fz * f + fx * sd) * v * fr.sz);
         standAt(nx, nz); busy = true;
       } else if (walkPath.current?.length) {
         let left = 2.1 * dt, x = w.x, z = w.z;
@@ -210,8 +219,14 @@ export default function Showroom({ slug }) {
   }, [push, standAt]);
   // a tap in the room: walk to that spot of the floor (or as near to it as a person can stand)
   const walkTo = (cx, cy) => {
-    const s = api.current, w = walk.current, L = live.current; if (!s || !w || !L.flat || L.mode !== 'unit' || !L.room) return;
+    const s = api.current, w = walk.current, L = live.current, fr = walker(L); if (!s || !w || !fr) return;
     if (camTween.current?.isActive()) return;
+    if (fr.ground) {   // the ground floor: the spot of the floor under the tap, if it is in sight and can be walked to
+      const g = s.floorPoint(cx, cy, w.map.y0); if (!g || !s.sight([g[0], g[1] + 0.25, g[2]])) return;
+      const tgt = w.map.nearest(g[0], g[2], 0.8, [w.x, w.z]), way = tgt && w.map.path(w.x, w.z, tgt[0], tgt[1]);
+      if (way) { walkPath.current = way; setTap({ x: cx, y: cy, k: performance.now() }); walkLoop(); }
+      return;
+    }
     const pt = s.pick(cx, cy); if (!pt || pt[1] - yOf(L.intLevel) > 2.2) return;
     const px = pt[0] * L.flat.sx, pz = pt[2] * L.flat.sz, onFloor = Math.abs(pt[1] - yOf(L.intLevel)) < 0.12;
     // a tap on another room's own floor, with no way there on foot (the model has no open doorway between the two): step into that room
@@ -222,6 +237,34 @@ export default function Showroom({ slug }) {
     walkPath.current = way; setTap({ x: cx, y: cy, k: performance.now() }); walkLoop();
   };
   walkFns.current = { walkTo, walkLoop, enter: (k) => selectRoom(k) };
+  // thumbsticks (touch): on foot the left one walks and the right one looks; around the model the right one
+  // orbits and the left one zooms (up / down) and slides the view sideways
+  const stickStart = useCallback(() => { freshGround(); if (!inside.current) camTween.current?.kill(); setInteracted(true); setSpin(false); setPhoto(false); }, []);
+  const stickFrame = useCallback(({ lx, ly, rx, ry }, dt) => {
+    const o = cam.current, L = live.current; if (!o || !api.current) return;
+    if (inside.current) {
+      if (camTween.current?.isActive()) return;
+      const k = 1.9 * dt * (o.fov / 72);
+      o.theta += rx * k; o.phi = Math.max(-0.9, Math.min(1.1, o.phi - ry * k * 0.75));
+      const w = walk.current, fr = walker(L);
+      if (w && fr && (lx || ly)) {
+        walkPath.current = null;
+        const fx = -Math.cos(o.theta), fz = -Math.sin(o.theta), v = 1.9 * dt;
+        const [nx, nz] = w.map.step(w.x, w.z, (fx * ly - fz * lx) * v * fr.sx, (fz * ly + fx * lx) * v * fr.sz);
+        standAt(nx, nz);
+      } else if (!fr && ly) o.fov = Math.max(40, Math.min(88, o.fov - ly * 45 * dt));   // a fixed standing point: the left stick zooms
+    } else {
+      const h = home.current || o;
+      o.theta -= rx * 1.5 * dt; o.phi = Math.max(0.02, Math.min(1.45, o.phi + ry * 1.0 * dt));
+      o.r = Math.max(h.r * 0.35, Math.min(h.r * 2.4, o.r * Math.exp(-ly * 1.3 * dt)));
+      if (lx) {   // sideways, across the view; never further from the preset's centre than its own distance
+        const sp = o.r * 0.55 * dt * lx, nx = o.tx + Math.sin(o.theta) * sp, nz = o.tz - Math.cos(o.theta) * sp, lim = h.r * 0.6;
+        if (Math.hypot(nx - h.tx, nz - h.tz) <= lim) { o.tx = nx; o.tz = nz; }
+      }
+    }
+    push();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [push, standAt]);
   useEffect(() => () => cancelAnimationFrame(walkRaf.current), []);
 
   // ---------- stage ----------
@@ -298,7 +341,7 @@ export default function Showroom({ slug }) {
       if (e.target.closest?.('input,textarea')) return;
       // standing in a flat: W A S D and the up / down arrows walk, left / right turn
       const lk = e.key.toLowerCase();
-      if (inside.current && walk.current && live.current.mode === 'unit' && live.current.room && !e.metaKey && !e.ctrlKey && !e.altKey && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(lk)) {
+      if (inside.current && walk.current && walker(live.current) && !e.metaKey && !e.ctrlKey && !e.altKey && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(lk)) {
         e.preventDefault(); if (camTween.current?.isActive()) return;
         if (!held.current.has(lk)) { held.current.add(lk); setInteracted(true); setSpin(false); walkFns.current.walkLoop(); }
         return;
@@ -319,6 +362,10 @@ export default function Showroom({ slug }) {
     return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointermove', hover); el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up); el.removeEventListener('wheel', wheel); removeEventListener('keydown', key); removeEventListener('keyup', keyUp); removeEventListener('blur', keysOff); };
   }, [push]);
+
+  // opened straight onto the ground-floor walk: the walk map can only be made once the model is in
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready && mode === 'ground' && stop != null && !walk.current) selectGround(stop, { instant: true }); }, [ready]);
 
   // the drag hint goes once the visitor has had time to read it
   useEffect(() => { if (!ready) return; const t = setTimeout(() => setInteracted(true), 7000); return () => clearTimeout(t); }, [ready]);
@@ -473,7 +520,7 @@ export default function Showroom({ slug }) {
     const o = flatOrbit(f, lv); if (!o || !api.current) return;
     const at = { sx: f.sx, sz: f.sz, level: lv };
     inside.current = false; setStop(null);
-    setUnitMin(innerWidth <= 760);
+    setUnitMin(innerWidth <= 760 || innerHeight <= 520);
     setIntLevel(lv); setUnit(f.type); setFlat(f); setRoom(null); setRooms(api.current.unitRooms(f.type)); setMode('unit'); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setUnitLoading(true);
     flyTo(o);
     stateTo({ focus: lv, cut: 1, explode: 0, finish: 0, unitAlpha: 0, unit: f.type, unitAt: at }, { duration: 0.8 });
@@ -524,7 +571,12 @@ export default function Showroom({ slug }) {
     inside.current = true;
     setStop(i); setMode('ground'); setView('entrance'); setUnit(null); setFlat(null); setRoom(null); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setSpin(false); setPhoto(false);
     const a = ((g.look ?? 0) * Math.PI) / 180, dx = Math.sin(a), dz = -Math.cos(a);
-    const to = { tx: g.at[0], ty: p.levels[0][1] + 1.55, tz: g.at[1], theta: Math.atan2(-dz, -dx), phi: g.pitch ? (-g.pitch * Math.PI) / 180 : 0.03, r: 0.05, fov: 76 };
+    // free walking on the ground floor: the stop is where the visitor is put down, on the nearest spot a person can stand
+    const gm = api.current.groundWalk(Object.fromEntries(groundStops.map((x) => [x.id, x.at])));
+    const st = gm?.start[g.id], near = st && Math.hypot(st[0] - g.at[0], st[1] - g.at[1]) < 1.2;   // a stop with no free ground beside it stays a fixed look-out
+    walk.current = near ? { map: gm, type: 'ground', x: st[0], z: st[1] } : null; walkPath.current = null; setFoot(!!near);
+    const at = near ? st : g.at;
+    const to = { tx: at[0], ty: p.levels[0][1] + 1.55, tz: at[1], theta: Math.atan2(-dz, -dx), phi: g.pitch ? (-g.pitch * Math.PI) / 180 : 0.03, r: 0.05, fov: 76 };
     if (stepping) hop(() => flyTo(to, { duration: 0 })); else flyTo(to, { duration: instant ? 0 : 1.6 });
     stateTo({ focus: null, cut: 0, explode: 0, finish: 0, unitAlpha: 0 }, { duration: instant ? 0.01 : 0.6 });
   }
@@ -533,7 +585,7 @@ export default function Showroom({ slug }) {
     if (flatLevels) { const f = flats.find((x) => x.type === id && x.sx === 1 && x.sz === 1) || flats.find((x) => x.type === id); if (f) { selectFlat(f); return; } }
     inside.current = false;
     const o = unitOrbit(p, id); if (!o || !api.current) return;
-    setUnitMin(innerWidth <= 760);
+    setUnitMin(innerWidth <= 760 || innerHeight <= 520);
     setUnit(id); setMode('unit'); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setUnitLoading(true);
     flyTo(o);
     stateTo({ focus: p.typical, cut: 1, explode: 0, finish: 0, unitAlpha: 0, unit: id }, { duration: 0.8 });
@@ -637,9 +689,9 @@ export default function Showroom({ slug }) {
   const levelLabel = (k) => (p.levels.find((l) => l[0] === k) || [])[2] || k;
   // step-by-step navigation while standing somewhere: previous / next, and the way back out
   const nav = (() => {
-    if (mode === 'ground' && stop != null && groundStops) return { kicker: 'Ground floor', list: groundStops.map((g, i) => ({ key: i, label: g.label })), i: stop, note: groundStops[stop].note, go: (k) => selectGround(k), exit: () => selectView('entrance'), exitLabel: 'End walk' };
+    if (mode === 'ground' && stop != null && groundStops) return { kicker: 'Ground floor', list: groundStops.map((g, i) => ({ key: i, label: g.label })), i: stop, note: walk.current?.type === 'ground' ? `${groundStops[stop].note} · walk freely from here` : groundStops[stop].note, go: (k) => selectGround(k), exit: () => selectView('entrance'), exitLabel: 'End walk' };
     if (mode === 'unit' && flat && room) { const i = roomList.findIndex((r) => r.key === room); if (i < 0) return null;
-      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: inside.current ? (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches ? 'Tap the floor to walk · drag to look' : 'Click the floor or use W A S D · drag to look') : 'Seen from above', go: (k) => selectRoom(k), exit: () => selectRoom(null), exitLabel: 'Whole flat' }; }
+      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: inside.current ? (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches ? 'Sticks or tap the floor to walk · drag to look' : 'Click the floor or use W A S D · drag to look') : 'Seen from above', go: (k) => selectRoom(k), exit: () => selectRoom(null), exitLabel: 'Whole flat' }; }
     return null;
   })();
   // a small plan of the open flat for the list of places: its rooms, and where the visitor stands
@@ -652,6 +704,7 @@ export default function Showroom({ slug }) {
     return { rooms: rs, box: `${x0} ${y0} ${x1 - x0} ${y1 - y0}` };
   })();
   const curUnit = unit ? p.units.find((u) => u.id === unit) : null;
+  const onFoot = !!walker({ flat, room, mode, stop });
   // the one next step for the stage the visitor is at (shown when not walking)
   const next = (() => {
     if (photo && still) return { label: 'Back to the 3D model', go: () => setPhoto(false) };
@@ -699,6 +752,10 @@ export default function Showroom({ slug }) {
     <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}`} style={{ '--accent': p.accent }}>
       <div className={`sr-fade${fade ? ' on' : ''}`} aria-hidden="true" />
       <div ref={stageEl} className="sr-stage" role="img" aria-label={`3D model of ${p.name}. Drag to orbit, pinch or scroll to zoom.`} tabIndex={0} />
+
+      <ThumbSticks onFrame={stickFrame} onStart={stickStart} className="sr-sticks"
+        left={onFoot ? 'Move' : 'Zoom'} right={mode === 'ground' || (mode === 'unit' && room) ? 'Look' : 'Orbit'}
+        hidden={!ready || !!sheet || pano || tip >= 0 || !!open || (photo && !!still) || (mode === 'unit' && !room && !unitMin)} />
 
       {still && photo && (
         <div className={`sr-photo${photoOk ? ' on' : ''}`} aria-hidden={!photoOk}>

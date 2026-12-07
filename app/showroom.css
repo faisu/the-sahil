@@ -298,3 +298,45 @@
 .sr-plan text{fill:#fff;font-size:.34px;text-anchor:middle;dominant-baseline:central;pointer-events:none;letter-spacing:.02px}
 .sr-plan .me path{fill:var(--accent);stroke:#fff;stroke-width:.05}
 .sr-plan .me circle{fill:#fff;stroke:var(--accent);stroke-width:.07}
+
+/* thumbsticks in the showroom. Upright phone: the sticks sit above the step bar. Phone on its side: the sticks take
+   the bottom corners, the step bar fits between them and the header shrinks to one thin row. */
+@media (orientation:portrait){
+  .sr-sticks .ts-stick{bottom:calc(84px + env(safe-area-inset-bottom));width:100px;height:100px}
+  .sr-sticks .ts-knob{width:42px;height:42px;margin:-21px 0 0 -21px}
+  .sr:has(.sr-sticks) .sr-unitcard.min{top:calc(112px + env(safe-area-inset-top));bottom:auto}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .sr-top{flex-wrap:nowrap;gap:6px;top:calc(6px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}
+  .sr-back{width:34px;height:34px}
+  .sr-title{padding:.2rem .6rem;flex:0 1 auto;min-width:0}
+  .sr-title b{font-size:.95rem}
+  .sr-title small{display:none}
+  .sr-mode{order:0;width:auto;margin:0 auto;padding:3px}
+  .sr-mode button{flex:0 0 auto;padding:.35rem .9rem;font-size:.58rem}
+  .sr-rail{padding:2px}
+  .sr-rail button{min-width:40px;height:32px}
+  .sr-rail button span{display:none}
+  .sr-bottom{bottom:calc(6px + env(safe-area-inset-bottom))}
+  .sr:has(.sr-sticks) .sr-bottom{left:calc(136px + env(safe-area-inset-left));right:calc(136px + env(safe-area-inset-right))}
+  .sr-next,.sr-walk{width:auto;padding:4px;gap:4px;border-radius:14px}
+  .sr .sr-next button{min-height:38px;padding:.4rem .8rem;font-size:.56rem;letter-spacing:.1em}
+  .sr .sr-next .pri{flex:0 1 auto;padding:.4rem 1rem;font-size:.6rem}
+  .sr-next p{font-size:.54rem;padding:.5rem .7rem}
+  .sr .sr-walk button{min-height:38px;padding:.4rem .6rem;font-size:.54rem}
+  .sr .sr-walk button.step span{display:none}
+  .sr .sr-walk button.cur{min-width:0;padding:0 .6rem}
+  .sr-walk .cur b{font-size:.72rem}
+  .sr-walk .cur em{display:none}
+  .sr-sticks .ts-stick{bottom:calc(10px + env(safe-area-inset-bottom));width:108px;height:108px}
+  .sr-sub{top:46px}
+  .sr-badge,.sr-toast{top:50px}
+  .sr-card,.sr-sheet,.sr-sheet.sr-floors,.sr-sheet.sr-info,.sr-sheet.sr-places,.sr-sheet.sr-clock{top:46px;bottom:calc(8px + env(safe-area-inset-bottom));left:auto;right:calc(8px + env(safe-area-inset-right));width:min(340px,56vw);max-height:none;transform:none}
+  .sr .sr-unitcard .fold{display:grid;place-items:center;position:absolute;right:10px;top:8px;width:34px;height:34px;border-radius:50%;background:var(--paper-2);color:var(--navy)}
+  .sr-unitcard .fold svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;transform:rotate(180deg)}
+  .sr-unitcard.min{top:46px;bottom:auto;width:auto;max-width:56vw;padding:.5rem 3.2rem .5rem .9rem;max-height:none}
+  .sr-unitcard.min .fold svg{transform:none}
+  .sr-unitcard.min h3{font-size:1rem;margin:0}
+  .sr-unitcard.min .k,.sr-unitcard.min .st,.sr-unitcard.min .ln,.sr-unitcard.min .fine{display:none}
+  .sr-hint{display:none}
+}

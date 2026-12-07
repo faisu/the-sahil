@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import ThumbSticks from './ThumbSticks';
 
 // 360° still of a room (equirectangular image on the inside of a sphere). Drag to look around,
 // pinch or scroll to zoom. heading: degrees to turn the image so its centre column faces forward.
 export default function PanoView({ src, label, heading = 0, onClose }) {
-  const el = useRef(null);
+  const el = useRef(null), stick = useRef(null);
   useEffect(() => {
     const box = el.current; if (!box) return;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -36,6 +37,8 @@ export default function PanoView({ src, label, heading = 0, onClose }) {
       draw();
     };
     const up = (e) => { pts.delete(e.pointerId); };
+    // thumbsticks (touch): the right one looks around, the left one zooms
+    stick.current = ({ ly, rx, ry }, dt) => { const k = 1.7 * dt * (fov / 72); yaw -= rx * k; pitch = Math.max(-1.3, Math.min(1.3, pitch + ry * k * 0.75)); fov = Math.max(35, Math.min(90, fov - ly * 45 * dt)); draw(); };
     const wheel = (e) => { e.preventDefault(); fov = Math.max(35, Math.min(90, fov + e.deltaY * 0.03)); draw(); };
     const key = (e) => { if (e.key === 'Escape') onClose?.(); else if (e.key === 'ArrowLeft') { yaw += 0.12; draw(); } else if (e.key === 'ArrowRight') { yaw -= 0.12; draw(); } };
     box.addEventListener('pointerdown', down); box.addEventListener('pointermove', move); box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
@@ -45,6 +48,7 @@ export default function PanoView({ src, label, heading = 0, onClose }) {
   return (
     <div className="sr-pano" role="dialog" aria-label={`360° view: ${label}`}>
       <div ref={el} className="cv" />
+      <ThumbSticks className="sr-sticks" left="Zoom" right="Look" onFrame={(v, dt) => stick.current?.(v, dt)} />
       <div className="cap"><b>{label}</b><small>360° still · drag to look around</small></div>
       <button type="button" className="x" onClick={onClose} aria-label="Close the 360° view">×</button>
     </div>
