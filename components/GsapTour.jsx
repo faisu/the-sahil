@@ -5,6 +5,7 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getProject, PROJECT_LIST } from '@/lib/projects';
 import { createProjectStage } from '@/lib/projectStage';
+import { sqft } from '@/lib/showroom';
 import FinishStudio from '@/components/FinishStudio';
 import { keyframes } from '@/lib/tourKeys';
 
@@ -40,7 +41,15 @@ export default function GsapTour({ slug }) {
     const stageEl = el.querySelector('#gstage');
     const narrow = matchMedia('(max-width: 820px)').matches;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const stage = createProjectStage(stageEl, p, { narrow });
+    let stage;
+    try { stage = createProjectStage(stageEl, p, { narrow }); }
+    catch (e) {   // no WebGL: the brochure text stays readable over a rendered still
+      if (!e.noWebGL) throw e;
+      const still = p.stills ? `${p.stills.base}/hero_facade_day.webp` : p.card;
+      stageEl.style.cssText += `;background:#0f1b2d url(${still}) center/cover no-repeat`; stageEl.classList.add('ready');
+      el.querySelector('.loader')?.classList.add('done'); const n = el.querySelector('.load-note'); if (n) n.textContent = 'This browser cannot show 3D: rendered view shown';
+      return undefined;
+    }
     setStageApi(stage);
     const K = keyframes({ ...p, H: stage.H });
     const sections = [...el.querySelectorAll('main > section[id], main > footer[id]')];
@@ -49,11 +58,18 @@ export default function GsapTour({ slug }) {
     // sections without a key hold the previous camera
     for (let i = 1; i < keys.length; i++) if (!K[sections[i].id]) keys[i] = { ...keys[i - 1], id: sections[i].id, night: keys[i - 1].night };
 
-    const loader = el.querySelector('.loader i'), note = el.querySelector('.load-note');
+    const loader = el.querySelector('.loader i'), note = el.querySelector('.load-note'), prog = el.querySelector('.gs-prog i'), sticky = el.querySelector('.gs-sticky');
     stage.load(({ loaded, total }) => { if (loader && total) loader.style.width = `${Math.min(100, 100 * loaded / total)}%`; })
       .then(() => { stageEl.classList.add('ready'); loader?.parentElement.classList.add('done'); note?.classList.add('done'); })
       .catch((e) => { console.error(e); note && (note.textContent = 'The 3D model could not be loaded'); });
-    for (const u of p.units || []) stage.loadUnit(u.id);   // start early, they are 2–3 MB each
+    // the furnished flats are 2–3 MB each. On a wide screen they start at once; on a phone, or with data saver on,
+    // they wait until the first section that shows them is two screens away
+    const lazy = narrow || !!navigator.connection?.saveData;
+    let unitsAsked = false;
+    const askUnits = () => { if (unitsAsked) return; unitsAsked = true; for (const u of p.units || []) stage.loadUnit(u.id).catch(() => {}); };
+    const firstFlat = sections.find((s) => { const k = K[s.id]; return k && (k.finish || k.unit); });
+    const lazySt = lazy && firstFlat ? ScrollTrigger.create({ trigger: firstFlat, start: 'top 300%', once: true, onEnter: askUnits }) : null;
+    if (!lazySt) askUnits();
 
     // ---- camera + model state scrubbed per section ----
     const cur = { t: 0 };   // global progress in section units
@@ -85,7 +101,7 @@ export default function GsapTour({ slug }) {
     };
     const st = ScrollTrigger.create({
       trigger: el.querySelector('main'), start: 'top top', end: 'bottom bottom', scrub: reduced ? false : 0.6,
-      onUpdate: (self) => { const gi = self.progress * (sections.length - 1); gsap.to(cur, { t: gi, duration: reduced ? 0 : 0.35, overwrite: true, ease: 'power2.out', onUpdate: () => apply(cur.t) }); },
+      onUpdate: (self) => { if (prog) prog.style.transform = `scaleX(${self.progress})`; sticky?.classList.toggle('off', self.progress < 0.04 || self.progress > 0.93); const gi = self.progress * (sections.length - 1); gsap.to(cur, { t: gi, duration: reduced ? 0 : 0.35, overwrite: true, ease: 'power2.out', onUpdate: () => apply(cur.t) }); },
     });
     apply(0);
 
@@ -96,7 +112,7 @@ export default function GsapTour({ slug }) {
       });
       gsap.utils.toArray('.gs-num').forEach((n) => {
         const target = parseFloat(n.dataset.n), dec = (n.dataset.n.split('.')[1] || '').length;
-        const o = { v: 0 };
+        const o = { v: 0 }; if (reduced) return;   // the real figure is already in the page
         gsap.to(o, { v: target, duration: 1.6, ease: 'power2.out', scrollTrigger: { trigger: n, start: 'top 90%' }, onUpdate: () => { n.textContent = o.v.toFixed(dec); } });
       });
       // hero intro
@@ -116,7 +132,7 @@ export default function GsapTour({ slug }) {
       });
     }, el);
 
-    return () => { st.kill(); ctx.revert(); stage.dispose(); setStageApi(null); document.body.classList.remove('night'); };
+    return () => { st.kill(); lazySt?.kill(); ctx.revert(); stage.dispose(); setStageApi(null); document.body.classList.remove('night'); };
   }, [project]);
 
   if (!project) return null;
@@ -131,6 +147,8 @@ export default function GsapTour({ slug }) {
       <div id="gstage" className="stage" role="img" aria-label={`3D model of ${p.name}. Drag to look around.`} />
       <div className="hint"><span className="h-drag">Drag to look around</span><span className="h-swipe">Swipe sideways to look around</span><span className="h-scroll">Scroll to tour</span></div>
       {p.finish && <FinishStudio project={p} stage={stageApi} active={finishOn} />}
+      <div className="gs-prog" aria-hidden="true"><i /></div>
+      <Link className="gs-sticky off" href={`${p.href}/showroom`}>Open the 3D showroom →</Link>
       <nav className="gs-rail" aria-label="Tour steps">
         <a href="#cover" className="on" title="Start" />
         {steps.map((s) => <a key={s.id} href={`#${s.id}`} title={s.title} />)}
@@ -164,7 +182,7 @@ export default function GsapTour({ slug }) {
                     <>
                       <p className="copy gs-rv">{unit.name}. {unit.rooms}.</p>
                       <ul className="gs-stats gs-rv">
-                        <li><b><span className="gs-num" data-n={parseFloat(unit.carpet)}>0</span> m²</b>carpet (modelled)</li>
+                        <li><b><span className="gs-num" data-n={parseFloat(unit.carpet)}>{parseFloat(unit.carpet)}</span> m²</b>carpet (modelled) · {sqft(unit.carpet)} sq ft</li>
                         <li><b>{p.levels.filter((l) => /^F/.test(l[0])).length}</b>floors with this unit</li>
                       </ul>
                       <p className="copy small gs-rv">Furnished from the architect’s furniture and electrical drawing: every bed, wardrobe, sofa, dining set, kitchen platform, sanitary fitting, fan, downlight, switch board, socket and AC point sits where the drawing puts it. Scroll slowly to orbit the flat.</p>

@@ -5,8 +5,10 @@ import ThumbSticks from './ThumbSticks';
 
 // 360° still of a room (equirectangular image on the inside of a sphere). Drag to look around,
 // pinch or scroll to zoom. heading: degrees to turn the image so its centre column faces forward.
-export default function PanoView({ src, label, heading = 0, onClose }) {
-  const el = useRef(null), stick = useRef(null);
+// links: other 360° views to step to, [{ key, label, dir: [dx, dz] }] (direction on the plan, three.js x and z); onGo(key)
+export default function PanoView({ src, label, heading = 0, onClose, links = null, onGo = null, note = '360° still · drag to look around' }) {
+  const el = useRef(null), stick = useRef(null), view = useRef({ yaw: 0, pitch: 0, fov: 72 }), linkEls = useRef({}), linksRef = useRef(links);
+  linksRef.current = links;
   useEffect(() => {
     const box = el.current; if (!box) return;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -19,11 +21,21 @@ export default function PanoView({ src, label, heading = 0, onClose }) {
     tex.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex }));
     mesh.rotation.y = (heading * Math.PI) / 180; scene.add(mesh);
-    let yaw = 0, pitch = 0, fov = 72, alive = true;
+    let { yaw, pitch, fov } = view.current, alive = true; const v3 = new THREE.Vector3();   // the direction looked in is kept from one view to the next
     function draw() {
       if (!alive) return;
       camera.fov = fov; camera.updateProjectionMatrix();
-      camera.rotation.set(pitch, yaw, 0, 'YXZ'); renderer.render(scene, camera);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ'); camera.updateMatrixWorld(); renderer.render(scene, camera);
+      view.current = { yaw, pitch, fov };
+      // the labels of the views to step to stand where those rooms are
+      const w = box.clientWidth || 1, h = box.clientHeight || 1, shown = [];
+      for (const l of linksRef.current || []) { const n = linkEls.current[l.key]; if (!n) continue;
+        const dl = Math.hypot(l.dir[0], l.dir[1]) || 1; v3.set((l.dir[0] / dl) * 8, -1.1, (l.dir[1] / dl) * 8).project(camera);
+        const on = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
+        n.style.display = on ? '' : 'none'; if (on) shown.push([((v3.x + 1) / 2) * w, ((1 - v3.y) / 2) * h, n]); }
+      // rooms that lie the same way would print over one another: each label that is close to one already placed goes a row lower
+      shown.sort((p, q) => p[0] - q[0]); const placed = [];
+      for (const [x, y, n] of shown) { let yy = y; while (placed.some((q) => Math.abs(q[0] - x) < 130 && Math.abs(q[1] - yy) < 40)) yy += 44; placed.push([x, yy]); n.style.transform = `translate(${x}px, ${yy}px) translate(-50%, -50%)`; }
     }
     const size = () => { const w = box.clientWidth || 1, h = box.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; draw(); };
     const ro = new ResizeObserver(size); ro.observe(box); size();
@@ -49,7 +61,8 @@ export default function PanoView({ src, label, heading = 0, onClose }) {
     <div className="sr-pano" role="dialog" aria-label={`360° view: ${label}`}>
       <div ref={el} className="cv" />
       <ThumbSticks className="sr-sticks" left="Zoom" right="Look" onFrame={(v, dt) => stick.current?.(v, dt)} />
-      <div className="cap"><b>{label}</b><small>360° still · drag to look around</small></div>
+      {links && links.map((l) => <button type="button" key={l.key} ref={(n) => { linkEls.current[l.key] = n; }} className="go" style={{ display: 'none' }} onClick={() => onGo?.(l.key)}>{l.label} ↑</button>)}
+      <div className="cap"><b>{label}</b><small>{note}</small></div>
       <button type="button" className="x" onClick={onClose} aria-label="Close the 360° view">×</button>
     </div>
   );

@@ -7,6 +7,7 @@ const AI_BOTS = [
 
 export default function robots() {
   return {
+    sitemap: `${process.env.NEXT_PUBLIC_SITE_URL || 'https://the-sahil.vercel.app'}/sitemap.xml`,
     rules: [
       { userAgent: AI_BOTS, disallow: '/' },
       { userAgent: '*', allow: '/', disallow: '/api/' },

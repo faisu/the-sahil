@@ -6,7 +6,7 @@ import { gsap } from 'gsap';
 import { getProject } from '@/lib/projects';
 import { createProjectStage } from '@/lib/projectStage';
 import { cardFor } from '@/components/FinishStudio';
-import { showroomViews, unitOrbit, levelOrbit, facadeLevelOrbit, fromOrbit, exteriorHotspots, SHOWROOM_GAPS } from '@/lib/showroom';
+import { showroomViews, unitOrbit, levelOrbit, facadeLevelOrbit, fromOrbit, exteriorHotspots, SHOWROOM_GAPS, sqft } from '@/lib/showroom';
 import { FLAT_COLORS } from '../lib/flatColors.js';
 import { sunTimes, dayOfYear } from '@/lib/atmosphere';
 import SunClock from '@/components/SunClock';
@@ -50,6 +50,8 @@ const IC = {
   tour: 'M5 4v16M5 5h11l-2 3.5 2 3.5H5',
 };
 
+const fmtLen = (m, ft) => { if (!ft) return `${m.toFixed(2)} m`; const inch = Math.round(m / 0.0254); return `${Math.floor(inch / 12)}′ ${inch % 12}″`; };
+const sessionHints = {};   // hints already shown, for browsers that refuse localStorage
 export default function Showroom({ slug }) {
   const p = getProject(slug);
   const root = useRef(null), stageEl = useRef(null), pinsEl = useRef({});
@@ -173,7 +175,7 @@ export default function Showroom({ slug }) {
   }, []);
 
   // ---------- walking ----------
-  live.current = { flat, room, intLevel, roomList, mode, stop };
+  live.current = { flat, room, intLevel, roomList, mode, stop, overlay: !!open || !!sheet || tip >= 0 };
   // whose floor is walked: the open flat's (a copy may be mirrored), or the ground floor's; null when not on foot
   const GROUND = useRef({ sx: 1, sz: 1, ground: true }).current;
   const walker = (L) => (L.mode === 'unit' && L.flat && L.room ? L.flat : L.mode === 'ground' && L.stop != null && walk.current?.type === 'ground' ? GROUND : null);
@@ -271,9 +273,11 @@ export default function Showroom({ slug }) {
   useEffect(() => {
     const narrow = matchMedia('(max-width: 760px)').matches;
     const fx0 = new URLSearchParams(location.search).get('fx');   // ?fx=off|low|mid|high pins the image-effects tier (testing)
-    const s = createProjectStage(stageEl.current, p, { narrow, drag: false, maxDpr: narrow ? 1.5 : 1.75, real: true, shadows: true, fx: ['off', 'low', 'mid', 'high'].includes(fx0) ? fx0 : null });
+    let s;
+    try { s = createProjectStage(stageEl.current, p, { narrow, drag: false, maxDpr: narrow ? 1.5 : 1.75, real: true, shadows: true, fx: ['off', 'low', 'mid', 'high'].includes(fx0) ? fx0 : null }); }
+    catch (e) { if (e.noWebGL) { setFailed('nogl'); return undefined; } throw e; }   // no WebGL: the loading screen shows the rendered views instead
     api.current = s;
-    window.__showroom = { stage: s, cam, walk };   // inspection hook for screenshot tooling, like window.__tour
+    if (window.__hook || new URLSearchParams(location.search).get('hook') === '1') window.__showroom = { stage: s, cam, walk };   // inspection hook for screenshot tooling: ?hook=1, or window.__hook set before the page loads
     setCanFull(!!document.fullscreenEnabled);
 
     // deep link: ?view=terrace | ?unit=A | ?level=F02 | ?storey=F03, &t=18.5 (clock hours) &d=172 (day of year); &night=1 = 20:30
@@ -352,7 +356,7 @@ export default function Showroom({ slug }) {
       else if (e.key === 'ArrowUp') o.phi = ins ? Math.max(-0.9, o.phi - 0.08) : Math.min(1.45, o.phi + 0.08); else if (e.key === 'ArrowDown') o.phi = ins ? Math.min(1.1, o.phi + 0.08) : Math.max(0.02, o.phi - 0.08);
       else if (ins && (e.key === '+' || e.key === '=')) o.fov = Math.max(40, o.fov - 5); else if (ins && e.key === '-') o.fov = Math.min(88, o.fov + 5);
       else if (e.key === '+' || e.key === '=') o.r *= 0.9; else if (e.key === '-') o.r *= 1.1;
-      else if (e.key === 'Escape') { setOpen(null); setSheet(null); setTip(-1); hit = false; } else hit = false;
+      else if (e.key === 'Escape') { const l = live.current; if (l.overlay) { setOpen(null); setSheet(null); setTip(-1); } else fns.current.goUp(); hit = false; } else hit = false;
       if (hit) { e.preventDefault(); touch(); push(); }
     };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointermove', hover);
@@ -414,7 +418,24 @@ export default function Showroom({ slug }) {
   // standing in a room or on the ground-floor walk: a signpost at every other place to step to
   const goPins = useMemo(() => {
     if (mode === 'ground' && stop != null && groundStops) return groundStops.map((g, i) => ({ id: 'go:' + g.id, abs: [g.at[0], p.levels[0][1] + 1.25, g.at[1]], label: g.label, go: i })).filter((_, i) => i !== stop);
-    if (mode === 'unit' && flat && room) return roomList.filter((r) => r.key !== room).map((r) => { const c = r.stand || r.c; return { id: 'go:' + r.key, abs: [c[0] * flat.sx, yOf(intLevel) + 1.2, c[1] * flat.sz], label: r.label, go: r.key }; });
+    if (mode === 'unit' && flat && room) {
+      // the signpost for a room stands in the doorway the walk to it leaves this room by; rooms reached through the same door share one
+      const m = walk.current?.type === flat.type ? walk.current.map : null, here = roomList.find((r) => r.key === room);
+      const a = m && here && (m.start[here.key] || here.stand), out = [];
+      const inHere = (q) => Math.abs(q[0] - here.c[0]) <= here.size[0] / 2 + 0.04 && Math.abs(q[1] - here.c[1]) <= here.size[1] / 2 + 0.04;
+      const from = roomList.findIndex((r) => r.key === room), order = roomList.map((_, i) => roomList[(from + 1 + i) % roomList.length]);   // the next room on the step bar first: it names a shared door
+      for (const r of order) { if (r.key === room) continue;
+        let c = r.stand || r.c, door = false;
+        const b = a && (m.start[r.key] || r.stand), way = b ? m.path(a[0], a[1], b[0], b[1]) : null;
+        if (way?.length && inHere(a)) { const pts = [a, ...way], k = pts.findIndex((q) => !inHere(q));
+          if (k > 0) { let lo = pts[k - 1], hi = pts[k]; for (let i = 0; i < 8; i++) { const mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (inHere(mid)) lo = mid; else hi = mid; }
+            const dx = pts[k][0] - pts[k - 1][0], dz = pts[k][1] - pts[k - 1][1], dl = Math.hypot(dx, dz) || 1; c = [lo[0] - (dx / dl) * 0.22, lo[1] - (dz / dl) * 0.22]; door = true; } }   // a step inside the room, clear of the door leaf and frame
+        const same = door && out.find((o) => o.door && Math.hypot(o.c[0] - c[0], o.c[1] - c[1]) < 0.7);
+        if (same) continue;
+        out.push({ key: r.key, c, door, label: r.label });
+      }
+      return out.map((o) => ({ id: 'go:' + o.key, abs: [o.c[0] * flat.sx, yOf(intLevel) + (o.door ? 1.72 : 1.2), o.c[1] * flat.sz], label: o.label, go: o.key, door: o.door }));
+    }
     return [];
   }, [mode, stop, groundStops, flat, room, roomList, intLevel, yOf, p]);
   // only the nearest few: signposts for far places would pile up behind the walls
@@ -465,22 +486,63 @@ export default function Showroom({ slug }) {
 
   // the dot on the plan follows the eye while the list of places is open
   useEffect(() => {
-    const s = api.current; if (!s || sheet !== 'places') return;
-    const upd = () => { const o = cam.current, el = meEl.current; if (o && el) el.setAttribute('transform', `translate(${o.tx} ${o.tz}) rotate(${(Math.atan2(-Math.sin(o.theta), -Math.cos(o.theta)) * 180) / Math.PI + 90})`); };
+    const s = api.current; if (!s || !(mode === 'unit' && room)) return;
+    const upd = () => { const o = cam.current; if (!o) return; const t = `translate(${o.tx} ${o.tz}) rotate(${(Math.atan2(-Math.sin(o.theta), -Math.cos(o.theta)) * 180) / Math.PI + 90})`; root.current?.querySelectorAll('.sr-plan .me').forEach((el) => el.setAttribute('transform', t)); };
     const off = s.onFrame(upd); upd(); return off;
-  }, [sheet, room]);
+  }, [sheet, room, mode, pano]);
 
   // ---------- actions ----------
+  // going deeper (exterior → flats of a floor → a flat → a room, or the 360° view) adds a history entry, so the
+  // browser's Back comes up one level; everything else rewrites the entry in place
+  const depth = (mode === 'exterior' ? 0 : mode === 'unit' ? (room ? 3 : 2) : 1) + (pano ? 1 : 0);
+  const hist = useRef({ depth: null, pop: null, popT: 0 });
   const writeUrl = (params) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v && q.set(k, v));
-    history.replaceState(null, '', `${location.pathname}${q.toString() ? '?' + q : ''}`);
+    const url = `${location.pathname}${q.toString() ? '?' + q : ''}`, now = location.pathname + location.search, h = hist.current;
+    if (h.pop != null) {   // Back or Forward was pressed: leave the address alone until the view has caught up with it
+      if (url === h.pop || Date.now() > h.popT) h.pop = null; else return;
+    }
+    const deeper = h.depth != null && depth > h.depth, sr = history.state?.sr || 0;
+    h.depth = depth;
+    if (url === now) return;
+    if (deeper) history.pushState({ sr: sr + 1 }, '', url); else history.replaceState({ sr }, '', url);
   };
+  // one level up: the header arrow, Esc and the "back" buttons. Entries this page added are undone with the
+  // browser's own Back, so the two never disagree
+  function goUp() {
+    if (depth === 0) return false;
+    if ((history.state?.sr || 0) > 0) { history.back(); return true; }
+    if (pano) setPano(false); else if (mode === 'unit' && room) selectRoom(null); else if (mode === 'unit') selectView('floor'); else selectView(mode === 'ground' ? 'entrance' : 'facade');
+    return true;
+  }
+  // put the view where an address says (Back / Forward)
+  function restore(q) {
+    const f0 = flatLevels?.includes(q.get('floor')) ? q.get('floor') : p.typical;
+    const w0 = groundStops ? groundStops.findIndex((g) => g.id === q.get('walk')) : -1;
+    const v = views.find((x) => x.id === q.get('view'));
+    setSheet(null); setOpen(null); setTip(-1); setPano(q.get('pano') === '1');
+    if (w0 >= 0) { if (!(mode === 'ground' && stop === w0)) selectGround(w0); }
+    else if (q.get('unit') && p.units.some((u) => u.id === q.get('unit'))) {
+      const fl = flats.find((f) => f.type === q.get('unit') && `${f.sx},${f.sz}` === (q.get('pos') || '1,1'));
+      if (fl && mode === 'unit' && flat?.key === fl.key && intLevel === f0) { if ((q.get('room') || null) !== room) selectRoom(q.get('room')); }   // same flat: only the room changes
+      else if (fl) selectFlat(fl, f0, q.get('room')); else selectUnit(q.get('unit'));
+    }
+    else if (flatLevels && v?.id === 'floor') selectFloorPlan(f0);
+    else if (q.get('level') && p.levels.some((l) => l[0] === q.get('level'))) selectLevel(q.get('level'));
+    else if (q.get('storey') && p.levels.some((l) => l[0] === q.get('storey'))) selectStorey(q.get('storey'));
+    else selectView(v?.id || 'facade');
+  }
+  const fns = useRef({}); fns.current = { restore, goUp };
+  useEffect(() => {
+    const onPop = () => { hist.current.pop = location.pathname + location.search; hist.current.popT = Date.now() + 8000; fns.current.restore(new URLSearchParams(location.search)); };
+    addEventListener('popstate', onPop); return () => removeEventListener('popstate', onPop);
+  }, []);
   useEffect(() => {
     if (!api.current) return;
     const tq = Math.abs(hour - (p.hour ?? 11)) > 0.01 ? String(Math.round(hour * 4) / 4) : null, dq = doy !== dayOfYear() ? String(doy) : null;
-    writeUrl({ view: mode !== 'unit' && mode !== 'ground' && !level && !extLevel && view !== 'facade' ? view : null, unit: mode === 'unit' ? unit : null, floor: flatLevels && mode !== 'exterior' && intLevel !== p.typical ? intLevel : null, pos: mode === 'unit' && flat && !(flat.sx === 1 && flat.sz === 1) ? `${flat.sx},${flat.sz}` : null, room: mode === 'unit' && flat ? room : null, walk: mode === 'ground' && stop != null ? groundStops[stop].id : null, level: mode !== 'unit' ? level : null, storey: mode === 'exterior' ? extLevel : null, t: playing ? null : tq, d: dq });
-  }, [mode, view, unit, level, extLevel, hour, doy, playing, intLevel, flat, room, stop]);
+    writeUrl({ view: mode !== 'unit' && mode !== 'ground' && !level && !extLevel && view !== 'facade' ? view : null, unit: mode === 'unit' ? unit : null, floor: flatLevels && mode !== 'exterior' && intLevel !== p.typical ? intLevel : null, pos: mode === 'unit' && flat && !(flat.sx === 1 && flat.sz === 1) ? `${flat.sx},${flat.sz}` : null, room: mode === 'unit' && flat ? room : null, walk: mode === 'ground' && stop != null ? groundStops[stop].id : null, level: mode !== 'unit' ? level : null, storey: mode === 'exterior' ? extLevel : null, pano: pano ? '1' : null, t: playing ? null : tq, d: dq });
+  }, [mode, view, unit, level, extLevel, hour, doy, playing, intLevel, flat, room, stop, pano]);
 
   function selectView(id, { instant = false } = {}) {
     const v = views.find((x) => x.id === id); if (!v) return;
@@ -493,11 +555,10 @@ export default function Showroom({ slug }) {
     if (v.state.finish && api.current) {
       const all = p.units.map((u) => api.current.loadUnit(u.id));
       setFurnishing(true);
-      Promise.all(all).finally(() => setFurnishing(false));
+      Promise.all(all).catch(() => flash('Some flats could not be loaded. Check the connection and open the floor again.', 5000)).finally(() => setFurnishing(false));
     }
   }
   function selectMode(m) {
-    if (m === 'interior' && mode === 'ground') return;
     if (m === 'exterior') selectView(view !== 'floor' && views.find((v) => v.id === view)?.mode === 'exterior' ? view : 'facade');
     else selectView('floor');
   }
@@ -530,7 +591,7 @@ export default function Showroom({ slug }) {
       setRooms(api.current.unitRooms(f.type));
       stateTo({ focus: lv, cut: 1, explode: 0, finish: 0, unitAlpha: 1, unit: f.type, unitAt: at }, { duration: 0.9 });
       if (room0) pendingRoom.current = room0;   // deep link straight into a room, once its list is known
-    });
+    }).catch(() => unitFailed(f.type));
   }
   tapFlat.current = (key) => { const f = flats.find((x) => x.key === key); if (f && mode === 'interior') selectFlat(f); };
   // a room of the open flat: stand in it at eye level and look around (small rooms are shown from above)
@@ -593,7 +654,7 @@ export default function Showroom({ slug }) {
       setUnitLoading(false);
       if (api.current?.state.unit !== id) return;
       stateTo({ focus: p.typical, cut: 1, explode: 0, finish: 0, unitAlpha: 1, unit: id }, { duration: 0.9 });
-    });
+    }).catch(() => unitFailed(id));
   }
   function selectLevel(lv) {
     if (!lv) { selectView('facade'); return; }
@@ -633,7 +694,11 @@ export default function Showroom({ slug }) {
       else { await navigator.clipboard.writeText(url); flash('Link to this view copied'); }
     } catch { /* cancelled */ }
   }
-  function flash(t) { setToast(t); setTimeout(() => setToast(''), 2200); }
+  const readyRef = useRef(false), heldToast = useRef(null);
+  function flash(t, ms = 2200) { if (!readyRef.current) { heldToast.current = [t, ms]; return; } setToast(t); setTimeout(() => setToast(''), ms); }   // a message raised behind the loading screen waits for it to lift
+  useEffect(() => { readyRef.current = ready; if (ready && heldToast.current) { const [t, ms] = heldToast.current; heldToast.current = null; flash(t, ms); } }, [ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // a flat that did not download: say so and go back to where a flat is chosen
+  function unitFailed(id) { setUnitLoading(false); if (api.current?.state.unit !== id) return; flash('This flat could not be loaded. Check the connection and try again.', 5000); selectView('floor'); }
   function toggleFull() { if (document.fullscreenElement) document.exitFullscreen(); else root.current.requestFullscreen?.().catch(() => {}); }
   function pinAction(h) {
     if (h.flatRef) return () => selectFlat(h.flatRef);
@@ -680,7 +745,14 @@ export default function Showroom({ slug }) {
     if (mode === 'exterior' && !level && !extLevel && !explode && st.views?.includes(view)) return `${st.base}/hero_${view}_${tod}.webp`;
     return null;
   })();
-  const panoOf = mode === 'unit' && unit ? p.stills?.units?.[unit]?.pano : null;
+  const panoSpots = mode === 'unit' && unit ? p.stills?.units?.[unit]?.panos || null : null;   // photo walk: a 360° render per room
+  const panoOf = mode === 'unit' && unit ? p.stills?.units?.[unit]?.pano || (panoSpots ? {} : null) : null;
+  const [panoRoom, setPanoRoom] = useState(null);
+  const [dims, setDims] = useState(false), [ft, setFt] = useState(false), dimEl = useRef(null);
+  const panoKey = panoSpots ? (panoSpots[panoRoom] ? panoRoom : panoSpots[room] ? room : (roomList.find((r) => r.cat === 'living' && panoSpots[r.key]) || roomList.find((r) => panoSpots[r.key]) || {}).key || null) : null;
+  const panoLinks = panoKey ? roomList.filter((r) => r.key !== panoKey && panoSpots[r.key]).map((r) => ({ key: r.key, label: r.label, dir: [panoSpots[r.key].x - panoSpots[panoKey].x, panoSpots[r.key].z - panoSpots[panoKey].z] })) : null;
+  const thumbOf = (k) => (panoSpots?.[k] ? `${p.stills.base}/unit_${unit}_thumb_${k}.webp` : null);
+  useEffect(() => { if (!pano) setPanoRoom(null); }, [pano]);
   useEffect(() => { setPhotoOk(false); }, [still]);
   useEffect(() => { if (!still) setPhoto(false); }, [still]);
   useEffect(() => { if (!panoOf) setPano(false); }, [panoOf]);
@@ -689,9 +761,9 @@ export default function Showroom({ slug }) {
   const levelLabel = (k) => (p.levels.find((l) => l[0] === k) || [])[2] || k;
   // step-by-step navigation while standing somewhere: previous / next, and the way back out
   const nav = (() => {
-    if (mode === 'ground' && stop != null && groundStops) return { kicker: 'Ground floor', list: groundStops.map((g, i) => ({ key: i, label: g.label })), i: stop, note: walk.current?.type === 'ground' ? `${groundStops[stop].note} · walk freely from here` : groundStops[stop].note, go: (k) => selectGround(k), exit: () => selectView('entrance'), exitLabel: 'End walk' };
+    if (mode === 'ground' && stop != null && groundStops) return { kicker: 'Ground floor', list: groundStops.map((g, i) => ({ key: i, label: g.label })), i: stop, note: walk.current?.type === 'ground' ? `${groundStops[stop].note} · walk freely from here` : groundStops[stop].note, go: (k) => selectGround(k), exit: goUp, exitLabel: 'Back outside' };
     if (mode === 'unit' && flat && room) { const i = roomList.findIndex((r) => r.key === room); if (i < 0) return null;
-      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: inside.current ? (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches ? 'Sticks or tap the floor to walk · drag to look' : 'Click the floor or use W A S D · drag to look') : 'Seen from above', go: (k) => selectRoom(k), exit: () => selectRoom(null), exitLabel: 'Whole flat' }; }
+      return { kicker: `Flat ${flat.type} · ${levelLabel(intLevel)}`, list: roomList.map((r) => ({ key: r.key, label: r.label })), i, note: inside.current ? (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches ? 'Sticks or tap the floor to walk · drag to look' : 'Click the floor or use W A S D · drag to look') : 'Seen from above', go: (k) => selectRoom(k), exit: goUp, exitLabel: 'View from above' }; }
     return null;
   })();
   // a small plan of the open flat for the list of places: its rooms, and where the visitor stands
@@ -705,12 +777,38 @@ export default function Showroom({ slug }) {
   })();
   const curUnit = unit ? p.units.find((u) => u.id === unit) : null;
   const onFoot = !!walker({ flat, room, mode, stop });
+  // first visit on this device: the short walkthrough once, then one line the first time each kind of view opens
+  const [hint, setHint] = useState(''), [tipChecked, setTipChecked] = useState(false);   // hints wait until the walkthrough has been offered
+  const hintKey = !ready ? null : mode === 'unit' ? (room ? (onFoot ? 'walk' : 'room') : 'flat') : mode === 'ground' ? (onFoot ? 'walk' : 'ground') : mode;
+  useEffect(() => {
+    if (!ready) return;
+    let seen = true; try { seen = !!localStorage.getItem('sr-seen'); if (!seen) localStorage.setItem('sr-seen', '1'); } catch (e) { /* private mode: no walkthrough, the hints still show */ }
+    if (!seen && hist.current.depth === 0) setTip(0);
+    setTipChecked(true);
+  }, [ready]);
+  useEffect(() => {
+    if (!hintKey || !tipChecked || tip >= 0) return undefined;
+    const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+    const TEXT = {
+      exterior: touch ? 'Drag to turn the building · pinch to zoom' : 'Drag to turn the building · scroll to zoom',
+      interior: flatLevels ? 'Tap a flat to step inside' : 'Tap a pin for room sizes',
+      flat: 'Drag to look around the flat · then walk through the rooms',
+      walk: touch ? 'Left stick moves, right stick looks · or tap the floor to walk' : 'Click the floor to walk there · drag to look · W A S D also work',
+      ground: 'Drag to look around · use the arrows below to step on',
+      room: 'Seen from above · use the arrows below to step on',
+    };
+    const k = 'sr-hint-' + hintKey; let had = !!sessionHints[k];
+    try { had = had || !!localStorage.getItem(k); localStorage.setItem(k, '1'); } catch (e) { /* private mode */ }
+    sessionHints[k] = 1;
+    if (had || !TEXT[hintKey]) { setHint(''); return undefined; }
+    setHint(TEXT[hintKey]); const t = setTimeout(() => setHint(''), 8000); return () => clearTimeout(t);
+  }, [hintKey, tip, tipChecked]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the one next step for the stage the visitor is at (shown when not walking)
   const next = (() => {
     if (photo && still) return { label: 'Back to the 3D model', go: () => setPhoto(false) };
     if (mode === 'exterior') return { label: flatLevels ? 'Choose a flat' : 'See the typical floor', go: () => selectMode('interior'), alt: groundStops ? { label: 'Walk the ground floor', go: () => selectGround(0) } : null };
-    if (mode === 'interior') return flatLevels ? { label: `Tap a flat on the ${levelLabel(intLevel).toLowerCase()} to step inside` } : { label: 'Choose a flat type', go: () => setSheet('units') };
-    if (mode === 'unit') { const back = { label: flat ? '← All flats' : '← Typical floor', go: () => selectView('floor') };
+    if (mode === 'interior') return flatLevels ? { label: `Tap a flat, or list all ${flats.length}`, go: () => setSheet('flats') } : { label: 'Choose a flat type', go: () => setSheet('units') };
+    if (mode === 'unit') { const back = { label: flat ? '← All flats' : '← Typical floor', go: goUp };
       return flat && roomList.length ? { label: 'Walk through the rooms', go: () => selectRoom(roomList[0].key), back } : { label: 'Other flat types', go: () => setSheet('units'), back }; }
     return null;
   })();
@@ -720,12 +818,13 @@ export default function Showroom({ slug }) {
     groundStops && { label: 'Ground-floor walk', icon: IC.place, go: () => selectGround(0), on: mode === 'ground' },
     { label: 'Flat types', icon: IC.types, go: () => setSheet('units') },
     still && { label: 'Rendered still', icon: IC.photo, go: () => { setSheet(null); setSpin(false); setPhoto(!photo); }, on: photo },
-    panoOf && { label: '360° inside', icon: IC.pano, go: () => { setSheet(null); setPano(true); } },
-    { label: 'Turntable', icon: IC.spin, go: () => { setSheet(null); setSpin(!spin); }, on: spin },
+    panoOf && { label: panoSpots ? 'Photo walk (360°)' : '360° inside', icon: IC.pano, go: () => { setSheet(null); setPano(true); } },
+    mode === 'unit' && room && { label: 'Room sizes', icon: IC.floors, go: () => { setSheet(null); setDims(!dims); }, on: dims },
+    { label: 'Auto-rotate', icon: IC.spin, go: () => { setSheet(null); setSpin(!spin); }, on: spin },
     { label: 'Reset view', icon: IC.reset, go: () => { setSheet(null); reset(); } },
     { label: 'Share', icon: IC.share, go: () => { setSheet(null); share(); } },
     canFull && { label: full ? 'Exit fullscreen' : 'Fullscreen', icon: full ? IC.unfull : IC.full, go: () => { setSheet(null); toggleFull(); }, on: full },
-    { label: 'Guided tour', icon: IC.tour, href: p.href },
+    { label: 'Guided tour', icon: IC.tour, go: () => setSheet('leave') },
     { label: 'About', icon: IC.info, go: () => setSheet('info') },
     { label: 'How it works', icon: IC.help, go: () => { setSheet(null); setTip(0); } },
   ].filter(Boolean);
@@ -738,6 +837,44 @@ export default function Showroom({ slug }) {
     if (fl) { const c = cardFor(p, fl); return { ...c, link: null, h: fl }; }
     return null;
   })();
+  // what a screen reader is told when the view changes
+  const say = !ready ? '' : pano ? '360° view of the flat' : mode === 'unit' ? (room ? `${roomList.find((r) => r.key === room)?.label || 'Room'}, flat ${unit}, ${levelLabel(intLevel).toLowerCase()}` : `${curUnit?.name || 'Flat'}, seen from above`)
+    : mode === 'ground' && stop != null ? `Ground floor: ${groundStops[stop].label}` : mode === 'interior' ? `Flats on the ${levelLabel(intLevel).toLowerCase()}` : level ? `Looking inside the ${levelLabel(level).toLowerCase()}` : `Outside: ${views.find((v) => v.id === view)?.label || 'the building'}`;
+  // a sheet takes the keyboard focus when it opens and hands it back when it closes
+  const lastFocus = useRef(null);
+  useEffect(() => {
+    if (!sheet) { const el = lastFocus.current; lastFocus.current = null; if (el && document.contains(el)) el.focus({ preventScroll: true }); return; }
+    if (!lastFocus.current) lastFocus.current = document.activeElement;
+    root.current?.querySelector('.sr-sheet .x')?.focus({ preventScroll: true });
+  }, [sheet]);
+  // room sizes drawn in the room: width and length along the far walls, height at the far corner
+  const CEIL_H = (p.floorH || 2.7) - 0.15;
+  const dimRoom = mode === 'unit' && flat && room ? roomList.find((r) => r.key === room) || null : null;
+  useEffect(() => {
+    const s = api.current, svg = dimEl.current; if (!s || !svg || !dims || !dimRoom || !flat) return undefined;
+    const y0 = yOf(intLevel) + 0.04, cx = dimRoom.c[0] * flat.sx, cz = dimRoom.c[1] * flat.sz, hw = dimRoom.size[0] / 2 - 0.06, hd = dimRoom.size[1] / 2 - 0.06;
+    const gs = [...svg.querySelectorAll('g')];
+    const upd = () => { const o = cam.current; if (!o) return;
+      const fx = o.tx < cx ? cx + hw : cx - hw, fz = o.tz < cz ? cz + hd : cz - hd;
+      const L = [[[cx - hw, y0, fz], [cx + hw, y0, fz], fmtLen(dimRoom.size[0], ft)], [[fx, y0, cz - hd], [fx, y0, cz + hd], fmtLen(dimRoom.size[1], ft)], [[fx, y0, fz], [fx, y0 + CEIL_H - 0.06, fz], fmtLen(CEIL_H, ft)]];
+      L.forEach(([a, b, txt], i) => { const g = gs[i], A = s.project(a), B = s.project(b), ok = A[2] && B[2];
+        g.style.display = ok ? '' : 'none'; if (!ok) return;
+        const ln = g.children[0], bg = g.children[1], tx = g.children[2], mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
+        ln.setAttribute('x1', A[0]); ln.setAttribute('y1', A[1]); ln.setAttribute('x2', B[0]); ln.setAttribute('y2', B[1]);
+        tx.textContent = txt; tx.setAttribute('x', mx); tx.setAttribute('y', my); const w = txt.length * 7.4 + 14; bg.setAttribute('x', mx - w / 2); bg.setAttribute('y', my - 11); bg.setAttribute('width', w); bg.setAttribute('height', 22); });
+    };
+    const off = s.onFrame(upd); upd(); s.dirty?.(); return off;
+  }, [dims, dimRoom, flat, intLevel, ft, yOf, CEIL_H]);
+  // a view of the outside that has a rendered still fades to it once the camera has come to rest; the first touch brings the live model back
+  const rested = useRef(0);
+  useEffect(() => {
+    if (!ready || !still || mode !== 'exterior' || photo || tip >= 0 || sheet || open || spin || playing) return undefined;
+    if (rested.current === view + tod) return undefined;   // once per view: after a touch it stays live
+    const t = setTimeout(() => { rested.current = view + tod;
+      const o = cam.current, h = home.current;   // only if the camera still stands on the preset: a visitor who has turned the model keeps it live
+      if (o && h && Math.abs(o.theta - h.theta) < 0.01 && Math.abs(o.phi - h.phi) < 0.01 && Math.abs(o.r / h.r - 1) < 0.01 && !camTween.current?.isActive()) setPhoto(true); }, 2600);
+    return () => clearTimeout(t);
+  }, [ready, still, mode, view, tod, photo, tip, sheet, open, spin, playing, interacted]);   // eslint-disable-line react-hooks/exhaustive-deps
   const tipT = tip >= 0 ? TIPS[tip] : null;
   const tipStyle = (() => {
     if (!tipT) return null;
@@ -749,7 +886,9 @@ export default function Showroom({ slug }) {
   })();
 
   return (
-    <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}`} style={{ '--accent': p.accent }}>
+    <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}`} style={{ '--accent': p.accent, '--accent-ink': p.accentInk || p.accent }}>
+      <h1 className="sr-vh">{p.name}: 3D showroom</h1>
+      <p className="sr-vh" role="status" aria-live="polite">{say}</p>
       <div className={`sr-fade${fade ? ' on' : ''}`} aria-hidden="true" />
       <div ref={stageEl} className="sr-stage" role="img" aria-label={`3D model of ${p.name}. Drag to orbit, pinch or scroll to zoom.`} tabIndex={0} />
 
@@ -761,22 +900,34 @@ export default function Showroom({ slug }) {
         <div className={`sr-photo${photoOk ? ' on' : ''}`} aria-hidden={!photoOk}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={still} alt={`Rendered still of ${p.name}`} onLoad={() => setPhotoOk(true)} onError={() => { setPhoto(false); flash('No rendered still for this view yet'); }} />
-          <span className="tag">Rendered still · drag to return to the live model</span>
+          <span className="tag">Rendered still · drag to return to the live model · finishes indicative</span>
         </div>
       )}
-      {pano && panoOf && <PanoView src={`${p.stills.base}/unit_${unit}_pano.webp`} heading={panoOf.heading || 0} label={curUnit?.name || 'Flat'} onClose={() => setPano(false)} />}
+      {pano && panoOf && (panoKey
+        ? <PanoView src={`${p.stills.base}/unit_${unit}_pano_${panoKey}.webp`} heading={-90} label={`${roomList.find((r) => r.key === panoKey)?.label || 'Room'} · flat ${unit}`} note="Rendered 360° photo · drag to look, tap a room name to step there · finishes indicative" links={panoLinks} onGo={setPanoRoom} onClose={goUp} />
+        : <PanoView src={`${p.stills.base}/unit_${unit}_pano.webp`} heading={panoOf.heading || 0} label={curUnit?.name || 'Flat'} onClose={goUp} />)}
 
       {!ready && (
         <div className="sr-loading" aria-live="polite">
           <p className="k">{p.developer}</p>
-          <h1>{p.name}</h1>
+          <p className="h">{p.name}</p>
           <div className="bar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>
-          <p className="pct">{failed ? 'The 3D model could not be loaded. Reload to try again.' : `Loading the 3D showroom · ${Math.round(progress * 100)}%`}</p>
+          <p className="pct">{failed === 'nogl' ? `This browser cannot show 3D here.${p.stills ? ' The rendered views are below.' : ''}` : failed ? 'The 3D model could not be loaded.' : `Loading the 3D showroom · ${Math.round(progress * 100)}%`}</p>
+          {failed && failed !== 'nogl' && <button type="button" className="retry" onClick={() => location.reload()}>Try again</button>}
+          {failed === 'nogl' && p.stills && (
+            <div className="stills">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {(p.stills.views || []).map((v) => <img key={v} src={`${p.stills.base}/hero_${v}_day.webp`} alt={`${p.name}: rendered view, ${v}`} loading="lazy" />)}
+            </div>
+          )}
+          {failed && <Link className="retry quiet" href={p.href}>Open the guided tour instead</Link>}
         </div>
       )}
 
       <header className="sr-top">
-        <Link href={p.href} className="sr-back" aria-label={`Back to the ${p.name} tour`}><Icon d={IC.back} /></Link>
+        {depth > 0
+          ? <button type="button" className="sr-back" onClick={goUp} aria-label={pano ? 'Close the 360° view' : mode === 'unit' && room ? 'Back to the whole flat' : mode === 'unit' ? 'Back to the flats on this floor' : 'Back to the outside of the building'} title="Back"><Icon d={IC.back} /></button>
+          : <Link href={p.href} className="sr-back" aria-label={`Back to the ${p.name} tour`} title={`${p.name} guided tour`}><Icon d={IC.back} /></Link>}
         <div className="sr-title"><b>{p.name}</b><small>3D showroom · {p.place}</small></div>
         <div className="sr-mode" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={mode === 'exterior'} className={mode === 'exterior' ? 'on' : ''} onClick={() => selectMode('exterior')}>Exterior</button>
@@ -792,9 +943,9 @@ export default function Showroom({ slug }) {
       <div className="sr-pins" aria-label="Hotspots" style={photo && still ? { display: 'none' } : undefined}>
         {pins.map((h) => (
           <button type="button" key={(h.abs ? 'g:' : mode === 'interior' ? 'f:' : 'e:') + h.id} ref={(n) => { pinsEl.current[h.id] = n; }}
-            className={`sr-pin off${open === h.id ? ' sel' : ''}${h.unit || h.flat ? ' flat' : ''}${h.flatRef ? ' type' : ''}${h.abs ? ' go' : ''}`} onClick={() => (h.abs ? nav?.go(h.go) : h.flatRef ? selectFlat(h.flatRef) : setOpen(open === h.id ? null : h.id))} aria-expanded={h.flatRef || h.abs ? undefined : open === h.id}
+            className={`sr-pin off${open === h.id ? ' sel' : ''}${h.unit || h.flat ? ' flat' : ''}${h.flatRef ? ' type' : ''}${h.abs ? ' go' : ''}${h.door ? ' door' : ''}`} onClick={() => (h.abs ? nav?.go(h.go) : h.flatRef ? selectFlat(h.flatRef) : setOpen(open === h.id ? null : h.id))} aria-expanded={h.flatRef || h.abs ? undefined : open === h.id}
             style={h.flatRef ? { '--pin': h.flatRef.color } : undefined} title={h.abs ? `Go to ${h.label}` : h.flatRef ? `Open flat ${h.flatRef.type}, ${h.flatRef.side}` : undefined}>
-            <i>{h.flatRef ? h.label : null}</i>{!h.flatRef && <span>{h.label}</span>}
+            <i>{h.flatRef ? h.label : null}</i>{!h.flatRef && <span>{h.label}{h.door ? ' ↑' : ''}</span>}
           </button>
         ))}
       </div>
@@ -819,7 +970,7 @@ export default function Showroom({ slug }) {
           <button type="button" className="fold" onClick={() => setUnitMin(!unitMin)} aria-expanded={!unitMin} aria-label={unitMin ? 'Show the flat details' : 'Fold the flat details'}><Icon d={IC.chev} /></button>
           <p className="k">{unitRow?.type || 'Furnished flat'}{unitRow?.count ? ` · ${unitRow.count} per floor` : ''}</p>
           <h3>{curUnit.name}</h3>
-          <ul className="st"><li><b>{curUnit.carpet}</b>{p.slug === 'mansouza' ? 'sum of rooms (modelled)' : 'carpet (modelled)'}</li><li><b>{levelLabel(flat ? intLevel : p.typical).replace(' floor', '')}</b>{flat ? `floor · ${flat.side}` : 'floor shown'}</li></ul>
+          <ul className="st"><li><b>{curUnit.carpet}</b><i className="alt">{sqft(curUnit.carpet)} sq ft</i>{p.slug === 'mansouza' ? 'sum of rooms (modelled)' : 'carpet (modelled)'}</li><li><b>{levelLabel(flat ? intLevel : p.typical).replace(' floor', '')}</b>{flat ? `floor · ${flat.side}` : 'floor shown'}</li></ul>
           <ul className="ln">{curUnit.rooms.split(' · ').map((l) => <li key={l}>{l}</li>)}</ul>
           <p className="fine">{p.slug === 'mansouza' ? 'Furniture placed by room type: no furniture drawing was supplied.' : 'Furnished from the architect’s furniture and electrical drawing.'}{unitLoading ? ' Loading the furnished model…' : ''}</p>
         </aside>
@@ -843,20 +994,41 @@ export default function Showroom({ slug }) {
           <button type="button" onClick={() => stepStorey(-1)} disabled={extLevel === p.levels[0][0]} aria-label="Floor below"><Icon d={IC.chev} /></button>
           <span><b>{levelLabel(extLevel)}</b> from outside · +{(p.levels.find((l) => l[0] === extLevel) || [0, 0])[1].toFixed(2)} m</span>
           <button type="button" onClick={() => stepStorey(1)} disabled={extLevel === p.levels[p.levels.length - 1][0]} aria-label="Floor above" className="up"><Icon d={IC.chev} /></button>
-          <button type="button" onClick={() => selectLevel(extLevel)} className="txt" title="Lift off the floors above and look in">Cut away</button>
+          <button type="button" onClick={() => selectLevel(extLevel)} className="txt" title="Lift off the floors above and look in">Look inside</button>
           <button type="button" onClick={() => selectView('facade')} aria-label="Back to the whole building">×</button>
         </div>
       )}
       {level && (
-        <div className="sr-badge">Cut away at the {levelLabel(level).toLowerCase()}{level !== p.typical ? ' · bare walls' : ''}<button type="button" onClick={() => selectView('facade')} aria-label="Close the cut-away">×</button></div>
+        <div className="sr-badge">Looking inside the {levelLabel(level).toLowerCase()}{level !== p.typical ? ' · walls only, not furnished' : ''}<button type="button" onClick={() => selectView('facade')} aria-label="Back to the whole building">×</button></div>
       )}
 
+      {plan && !sheet && !pano && tip < 0 && (
+        <svg className="sr-plan sr-mini" viewBox={plan.box} role="group" aria-label="Plan of the flat: the dot is where you stand. Tap a room to go there.">
+          {plan.rooms.map((r) => (
+            <g key={r.key} className={`${r.go ? 'go' : ''}${r.key === room ? ' on' : ''}`} onClick={r.go ? () => nav?.go(r.key) : undefined}><rect x={r.x} y={r.y} width={r.w} height={r.h} rx="0.08" /></g>
+          ))}
+          <g className="me"><path d="M0 -0.62 L0.3 0.1 L-0.3 0.1 Z" /><circle r="0.2" /></g>
+        </svg>
+      )}
+      {dims && dimRoom && !pano && (
+        <>
+          <svg ref={dimEl} className="sr-dims" aria-hidden="true">
+            {[0, 1, 2].map((i) => <g key={i}><line /><rect rx="4" /><text /></g>)}
+          </svg>
+          <div className="sr-dimchip" role="group" aria-label="Room sizes">
+            <span><b>{dimRoom.label}</b> {fmtLen(dimRoom.size[0], ft)} × {fmtLen(dimRoom.size[1], ft)} · ceiling {fmtLen(CEIL_H, ft)}<small>measured on the model, indicative</small></span>
+            <button type="button" onClick={() => setFt(!ft)} aria-label={ft ? 'Show metres' : 'Show feet and inches'}>{ft ? 'm' : 'ft'}</button>
+            <button type="button" onClick={() => setDims(false)} aria-label="Hide the room sizes">×</button>
+          </div>
+        </>
+      )}
       <footer className="sr-bottom">
         {nav ? (() => { const n = nav.list.length, prev = nav.list[(nav.i - 1 + n) % n], nx = nav.list[(nav.i + 1) % n]; return (
           <div className="sr-walk" role="group" aria-label="Step from place to place">
             <button type="button" className="step" onClick={() => nav.go(prev.key)} aria-label={`Back to ${prev.label}`}><Icon d={IC.back} /><span>{prev.label}</span></button>
             <button type="button" className="cur" onClick={() => setSheet(sheet === 'places' ? null : 'places')} aria-expanded={sheet === 'places'} title="All the places to step to"><small>{nav.kicker} · {nav.i + 1} of {n}</small><b>{nav.list[nav.i].label}</b>{nav.note && <em>{nav.note}</em>}</button>
             <button type="button" className="step next" onClick={() => nav.go(nx.key)} aria-label={`On to ${nx.label}`}><span>{nx.label}</span><Icon d={IC.back} /></button>
+            {mode === 'unit' && panoSpots?.[room] && <button type="button" className="out photo" onClick={() => setPano(true)} title="Rendered 360° photo of this room" aria-label="Rendered 360° photo of this room">360°<span> photo</span></button>}
             <button type="button" className="out" onClick={nav.exit}>{nav.exitLabel}</button>
           </div>
         ); })() : next && (
@@ -902,9 +1074,35 @@ export default function Showroom({ slug }) {
           )}
           <ul>
             {nav.list.map((x, i) => (
-              <li key={x.key}><button type="button" className={i === nav.i ? 'on' : ''} onClick={() => { setSheet(null); nav.go(x.key); }}><span className="tx"><b>{x.label}</b></span></button></li>
+              <li key={x.key}><button type="button" className={`${i === nav.i ? 'on' : ''}${mode === 'unit' && thumbOf(x.key) ? ' pic' : ''}`} onClick={() => { setSheet(null); nav.go(x.key); }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {mode === 'unit' && thumbOf(x.key) && <img src={thumbOf(x.key)} alt="" loading="lazy" />}
+                <span className="tx"><b>{x.label}</b></span></button></li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {sheet === 'flats' && flatLevels && (
+        <div className="sr-sheet sr-flats" role="dialog" aria-label={`Flats on the ${levelLabel(intLevel).toLowerCase()}`}>
+          <div className="hd"><b>{flats.length} flats · {levelLabel(intLevel)}</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
+          <ul>
+            {flats.map((f) => { const u = p.units.find((x) => x.id === f.type); return (
+              <li key={f.key}>
+                <button type="button" onClick={() => selectFlat(f)}>
+                  <span className="sw" style={{ background: f.color, color: '#fff' }}>{f.type}</span>
+                  <span className="tx"><b>{u.name.split(' · ')[1] || u.name} · {f.side.replace('-', ' ')}</b><small>{u.carpet} · {sqft(u.carpet)} sq ft (modelled)</small></span>
+                </button>
+              </li>
+            ); })}
+          </ul>
+        </div>
+      )}
+      {sheet === 'leave' && (
+        <div className="sr-sheet sr-leave" role="dialog" aria-label="Leave the 3D showroom?">
+          <div className="hd"><b>Open the guided tour?</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
+          <p className="fine">The guided tour is a separate page that you scroll through. It leaves the 3D showroom; the browser’s Back button brings you back here.</p>
+          <div className="acts"><Link className="pri" href={p.href}>Open the guided tour</Link><button type="button" className="quiet" onClick={() => setSheet(null)}>Stay here</button></div>
         </div>
       )}
 
@@ -918,7 +1116,7 @@ export default function Showroom({ slug }) {
                 <li key={u.id}>
                   <button type="button" className={unit === u.id ? 'on' : ''} onClick={() => selectUnit(u.id)}>
                     <span className="sw">{u.id}</span>
-                    <span className="tx"><b>{u.name.split(' · ')[1] || u.name}</b><small>{u.carpet}{row?.count ? ` · ${row.count} per floor` : ''}</small></span>
+                    <span className="tx"><b>{u.name.split(' · ')[1] || u.name}</b><small>{u.carpet} · {sqft(u.carpet)} sq ft{row?.count ? ` · ${row.count} per floor` : ''}</small></span>
                   </button>
                 </li>
               );
@@ -933,7 +1131,7 @@ export default function Showroom({ slug }) {
           <div className="hd"><b>Floor by floor</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <div className="sr-seg" role="tablist" aria-label="How to show the floor">
             <button type="button" role="tab" aria-selected={floorMode === 'out'} className={floorMode === 'out' ? 'on' : ''} onClick={() => setFloorMode('out')}>From outside</button>
-            <button type="button" role="tab" aria-selected={floorMode === 'cut'} className={floorMode === 'cut' ? 'on' : ''} onClick={() => setFloorMode('cut')}>Cut away</button>
+            <button type="button" role="tab" aria-selected={floorMode === 'cut'} className={floorMode === 'cut' ? 'on' : ''} onClick={() => setFloorMode('cut')}>Look inside</button>
           </div>
           <ul>
             {[...p.levels].reverse().map(([k, y, label]) => {
@@ -967,7 +1165,7 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {ready && !interacted && tip < 0 && <div className="sr-hint" aria-hidden="true"><i />Drag to orbit</div>}
+      {ready && hint && tip < 0 && !sheet && <div className="sr-hint" key={hint} role="status"><i aria-hidden="true" />{hint}</div>}
       {toast && <div className="sr-toast" role="status">{toast}</div>}
 
       {tipT && (
