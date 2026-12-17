@@ -1262,9 +1262,9 @@ export default function Showroom({ slug }) {
           <button type="button" className="fold" onClick={() => setUnitMin(!unitMin)} aria-expanded={!unitMin} aria-label={unitMin ? 'Show the flat details' : 'Fold the flat details'}><Icon d={IC.chev} /></button>
           <p className="k">{unitRow?.type || 'Furnished flat'}{unitRow?.count ? ` · ${unitRow.count} per floor` : ''}</p>
           <h3>{curUnit.name}</h3>
-          <ul className="st"><li><b>{curUnit.carpet}</b><i className="alt">{sqft(curUnit.carpet)} sq ft</i>{p.slug === 'mansouza' ? 'sum of rooms (modelled)' : 'carpet (modelled)'}</li><li><b>{levelLabel(flat ? intLevel : p.typical).replace(' floor', '')}</b>{flat ? `floor · ${flat.side}` : 'floor shown'}</li></ul>
+          <ul className="st"><li><b>{curUnit.carpet}</b><i className="alt">{sqft(curUnit.carpet)} sq ft</i>carpet (modelled)</li><li><b>{levelLabel(flat ? intLevel : p.typical).replace(' floor', '')}</b>{flat ? `floor · ${flat.side}` : 'floor shown'}</li></ul>
           <ul className="ln">{curUnit.rooms.split(' · ').map((l) => <li key={l}>{l}</li>)}</ul>
-          <p className="fine">{p.slug === 'mansouza' ? 'Furniture placed by room type: no furniture drawing was supplied.' : 'Furnished from the architect’s furniture and electrical drawing.'}{unitLoading ? ' Loading the furnished model…' : ''}</p>
+          <p className="fine">Furnished from the architect’s furniture and electrical drawing.{unitLoading ? ' Loading the furnished model…' : ''}</p>
         </aside>
       )}
 
