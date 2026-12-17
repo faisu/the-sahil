@@ -9,7 +9,7 @@ export default function Error({ reset }) {
         <p style={{ lineHeight: 1.6, opacity: 0.85 }}>The 3D view did not start in this browser. Try again, or open the page in a current version of Chrome or Safari.</p>
         <p style={{ marginTop: '1.6rem', display: 'flex', gap: '.8rem', justifyContent: 'center', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => reset()} style={{ minHeight: 44, padding: '.6rem 1.6rem', borderRadius: 12, background: '#c97a2b', color: '#fff', fontWeight: 600, letterSpacing: '.12em', textTransform: 'uppercase', fontSize: '.72rem' }}>Try again</button>
-          <a href="/" style={{ minHeight: 44, padding: '.6rem 1.6rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.3)', color: '#fff', letterSpacing: '.12em', textTransform: 'uppercase', fontSize: '.72rem', display: 'inline-flex', alignItems: 'center' }}>All projects</a>
+          <a href="/" style={{ minHeight: 44, padding: '.6rem 1.6rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.3)', color: '#fff', letterSpacing: '.12em', textTransform: 'uppercase', fontSize: '.72rem', display: 'inline-flex', alignItems: 'center' }}>Home</a>
         </p>
       </div>
     </main>

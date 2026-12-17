@@ -5,9 +5,11 @@ const AI_BOTS = [
   'cohere-ai', 'Diffbot', 'meta-externalagent', 'FacebookBot', 'ImagesiftBot', 'Omgilibot', 'YouBot',
 ];
 
+import { SITE } from '@/lib/site';
+
 export default function robots() {
   return {
-    sitemap: `${process.env.NEXT_PUBLIC_SITE_URL || 'https://the-sahil.vercel.app'}/sitemap.xml`,
+    sitemap: `${SITE.url}/sitemap.xml`,
     rules: [
       { userAgent: AI_BOTS, disallow: '/' },
       { userAgent: '*', allow: '/', disallow: '/api/' },

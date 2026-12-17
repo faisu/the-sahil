@@ -1,7 +1,7 @@
 // The public pages, for search engines. The model API is not listed (robots.js turns crawlers away from it).
-const BASE = process.env.NEXT_PUBLIC_SITE_URL || 'https://the-sahil.vercel.app';
-const PAGES = ['/', '/sahil', '/sahil/units', '/krishna-kaveri', '/krishna-kaveri/showroom', '/mansouza', '/mansouza/showroom'];
+import { SITE } from '@/lib/site';
+const PAGES = ['/', '/krishna-kaveri', '/krishna-kaveri/showroom', '/krishna-kaveri/brochure'];
 
 export default function sitemap() {
-  return PAGES.map((path) => ({ url: `${BASE}${path === '/' ? '' : path}`, changeFrequency: 'monthly', priority: path === '/' ? 1 : /showroom|units/.test(path) ? 0.7 : 0.8 }));
+  return PAGES.map((path) => ({ url: `${SITE.url}${path === '/' ? '' : path}`, changeFrequency: 'monthly', priority: path === '/' ? 1 : /showroom/.test(path) ? 0.8 : 0.7 }));
 }

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { getProject, PROJECT_LIST } from '@/lib/projects';
+import { getProject } from '@/lib/projects';
+import { SITE } from '@/lib/site';
 import { createProjectStage } from '@/lib/projectStage';
 import { sqft } from '@/lib/showroom';
 import FinishStudio from '@/components/FinishStudio';
@@ -138,7 +139,6 @@ export default function GsapTour({ slug }) {
 
   if (!project) return null;
   const p = project;
-  const next = PROJECT_LIST[(PROJECT_LIST.findIndex((x) => x.slug === p.slug) + 1) % PROJECT_LIST.length];
   const steps = p.story;
 
   return (
@@ -212,7 +212,7 @@ export default function GsapTour({ slug }) {
             <ul className="facts" style={{ justifyContent: 'center', margin: '1.5rem 0' }}>{p.facts.map(([v, l]) => <li key={l}><b>{v}</b>{l}</li>)}</ul>
             <div className="gs-next">
               <Link className="cta" href={`${p.href}/showroom`}>Explore in the 3D showroom</Link>
-              <Link className="ghost" href={next.href}>Next project: {next.name} →</Link>
+              <Link className="ghost" href="/">How this was made: {SITE.name} →</Link>
             </div>
             <p className="disclaimer">The 3D model is generated from the architect’s AutoCAD drawings (plans, section and elevations) and furnished from the furniture and electrical layout; it is indicative. Specifications, layouts and areas are subject to the agreement and to approval of the authorities. Furniture: Poly Haven and Kenney (CC0).</p>
             <p className="fine">Virtual tour · {p.name} · {p.developer}</p>
