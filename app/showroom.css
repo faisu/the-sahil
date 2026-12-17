@@ -387,3 +387,29 @@
   .sr-plan.sr-mini{width:86px;max-height:86px;top:50px}
   .sr-dimchip{top:50px;bottom:auto;max-width:calc(100% - 420px)}
 }
+
+/* ---------- the way in: entrance, lobby, lift, floor, flat (Dec 2026) ---------- */
+.sr-walk.sr-trip .cur{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:.3rem .9rem;min-width:12em;max-width:26em;text-align:center}
+.sr-walk.sr-trip .cur i{font-style:normal;font-size:.72rem;color:var(--sub);line-height:1.3;white-space:normal}
+.sr .sr-walk.sr-trip button:disabled{opacity:.35;cursor:default}
+.sr-walk.sr-trip button.step.next span{max-width:16em}
+.sr-sheet.sr-lift p{margin:.2rem 0 .8rem;font-size:.82rem;color:var(--ink-sub,inherit);opacity:.8}
+.sr-sheet.sr-lift .pad{display:grid;grid-template-columns:repeat(2,64px);gap:10px;justify-content:center;padding:.4rem 0 1rem}
+.sr .sr-sheet.sr-lift .pad button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(120,120,120,.5);font-size:1.15rem;font-weight:700;background:rgba(127,127,127,.12);color:inherit}
+.sr .sr-sheet.sr-lift .pad button.on{border-color:var(--accent);background:var(--accent-ink);color:#fff;box-shadow:0 0 0 5px rgba(255,170,60,.28)}
+.sr .sr-sheet.sr-lift .pad button:disabled{opacity:.4}
+.sr-sheet.sr-flats .lv{display:flex;gap:6px;padding:0 0 .7rem;flex-wrap:wrap}
+.sr .sr-sheet.sr-flats .lv button{min-width:44px;min-height:40px;padding:0 .8rem;border-radius:10px;border:1px solid rgba(127,127,127,.4);font-size:.78rem;font-weight:600;color:inherit}
+.sr .sr-sheet.sr-flats .lv button.on{background:var(--accent-ink);border-color:var(--accent-ink);color:#fff}
+/* the journey's main button always says what it does, also where the step bar shows icons only */
+.sr .sr-walk.sr-trip button.step.next span{display:inline}
+@media (max-width:760px){
+  .sr:has(.sr-trip) .sr-sticks .ts-stick{bottom:calc(150px + env(safe-area-inset-bottom))}
+  .sr-walk.sr-trip{flex-wrap:wrap;justify-content:center}
+  .sr-walk.sr-trip .cur{order:-1;flex:1 0 100%;max-width:none;padding:.2rem .4rem .1rem}
+  .sr-walk.sr-trip .step.next{flex:1}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .sr-walk.sr-trip .cur i{display:none}
+  .sr-walk.sr-trip .cur{min-width:0;padding:.1rem .5rem}
+}
