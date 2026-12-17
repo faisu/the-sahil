@@ -413,3 +413,15 @@
   .sr-walk.sr-trip .cur i{display:none}
   .sr-walk.sr-trip .cur{min-width:0;padding:.1rem .5rem}
 }
+
+/* ---------- leaving as gently as arriving (Dec 2026) ---------- */
+/* sheets, the toast and the loading screen stay a moment after they are dismissed (useLinger) and fade out */
+@keyframes sr-out{to{opacity:0;transform:translateY(8px)}}
+@keyframes sr-out-c{to{opacity:0;transform:translateX(-50%) translateY(8px)}}
+@keyframes sr-toast-in{from{opacity:0;transform:translateX(-50%) translateY(-6px)}to{opacity:1;transform:translateX(-50%)}}
+.sr.sheet-out .sr-sheet{animation:sr-out .18s var(--ease) forwards;pointer-events:none}
+.sr.sheet-out .sr-sheet.sr-places{animation:sr-out-c .18s var(--ease) forwards}
+.sr-toast{animation:sr-toast-in .25s var(--ease)}
+.sr.toast-out .sr-toast{transition:opacity .2s var(--ease);opacity:0}
+.sr-loading{transition:opacity .42s var(--ease)}
+.sr-loading.out{opacity:0;pointer-events:none}

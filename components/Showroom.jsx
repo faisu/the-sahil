@@ -53,6 +53,15 @@ const IC = {
 
 const fmtLen = (m, ft) => { if (!ft) return `${m.toFixed(2)} m`; const inch = Math.round(m / 0.0254); return `${Math.floor(inch / 12)}′ ${inch % 12}″`; };
 const sessionHints = {};   // hints already shown, for browsers that refuse localStorage
+// what was on screen stays for a moment after it is dismissed, so that it fades out instead of vanishing:
+// [what to draw, true while it is on its way out]
+const shown = (v) => v != null && v !== '' && v !== false;
+function useLinger(v, ms = 180) {
+  const [kept, setKept] = useState(v);
+  useEffect(() => { if (shown(v)) { setKept(v); return undefined; } const t = setTimeout(() => setKept(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return shown(v) ? [v, false] : [kept, shown(kept)];
+}
+
 export default function Showroom({ slug }) {
   const p = getProject(slug);
   const root = useRef(null), stageEl = useRef(null), pinsEl = useRef({});
@@ -101,6 +110,35 @@ export default function Showroom({ slug }) {
   // step without gliding through the walls in between: dip, move, come back
   const hop = (move) => { clearTimeout(hopT.current); if (matchMedia('(prefers-reduced-motion: reduce)').matches) { move(); return; }
     setFade(true); hopT.current = setTimeout(() => { move(); hopT.current = setTimeout(() => setFade(false), 90); }, 190); };
+  // a guided step from one standing point to another on the same floor: walked along the free floor when there
+  // is a way of a sensible length (eased at both ends, the eye following the way and settling on the new view);
+  // false when there is none, and the caller dips to dark instead. A drag stops it where the visitor then stands.
+  const stroll = (map, from, at, sx, sz, to, { maxLen = 22 } = {}) => {
+    const o = cam.current; if (!map || !from || !o || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    const way = map.path(from[0], from[1], at[0], at[1]); if (!way) return false;
+    const pts = [from, ...way, at], acc = [0]; for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const len = acc[acc.length - 1]; if (len > maxLen) return false;
+    const pos = (d) => { let i = 1; while (i < acc.length - 1 && acc[i] < d) i++; const a = pts[i - 1], b = pts[i], k = acc[i] - acc[i - 1] > 1e-6 ? (d - acc[i - 1]) / (acc[i] - acc[i - 1]) : 1; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+    const near = (a, ref) => { while (a - ref > Math.PI) a -= Math.PI * 2; while (ref - a > Math.PI) a += Math.PI * 2; return a; };
+    camTween.current?.kill();
+    const st = { u: 0 }, o0 = { ty: o.ty, phi: o.phi, fov: o.fov, r: o.r }, w = walk.current; let th = o.theta, tl = performance.now();
+    home.current = { ...to };
+    camTween.current = gsap.to(st, { u: 1, duration: Math.max(0.8, Math.min(4.2, 0.55 + len / 2.6)), ease: 'power2.inOut',
+      onUpdate: () => {
+        const now = performance.now(), dt = Math.min(0.05, (now - tl) / 1000); tl = now;
+        const d = st.u * len, [x, z] = pos(d), [ax, az] = pos(Math.min(len, d + 1.4));
+        // along the way while walking; over the last stretch the eye comes round to the new view
+        let want = Math.hypot(ax - x, az - z) > 0.2 ? Math.atan2(-(az - z) * sz, -(ax - x) * sx) : th;
+        const e = Math.max(0, Math.min(1, 1 - (len - d) / 1.8)), k = e * e * (3 - 2 * e);
+        want = near(want, th); want += (near(to.theta, want) - want) * k;
+        th += (want - th) * (1 - Math.exp(-dt * 7)); th += (near(to.theta, th) - th) * Math.max(0, (st.u - 0.9) / 0.1);
+        o.tx = x * sx; o.tz = z * sz; o.theta = th;
+        o.ty = o0.ty + (to.ty - o0.ty) * st.u; o.phi = o0.phi + (to.phi - o0.phi) * st.u; o.fov = o0.fov + (to.fov - o0.fov) * st.u; o.r = o0.r + (to.r - o0.r) * st.u;
+        if (w && walk.current === w) { w.x = x; w.z = z; }
+        push();
+      } });
+    return true;
+  };
   const [stop, setStop] = useState(null);               // index of the stop stood at, null = not on the walk
   // the way in: from the entrance through the lobby and the lift to the door of one flat, a leg at a time
   // { key, type, sx, sz, level, leg }: leg 0 entrance, 1 lobby, 2 at the lift, 3 on the flat's floor, 4 at the flat
@@ -112,6 +150,7 @@ export default function Showroom({ slug }) {
   // free walking inside the open flat: the eye moves over the flat's walkable floor (lib/walk.js)
   const walk = useRef(null);        // { map, x, z }: where the visitor stands, in the flat's own frame
   const walkPath = useRef(null), walkRaf = useRef(0), held = useRef(new Set()), walkFns = useRef({}), meEl = useRef(null);
+  const vel = useRef({ f: 0, s: 0, t: 0, p: 0 });   // how fast the visitor is moving: forward, sideways, turning, along a tapped path (eased, never a standing start at full speed)
   const live = useRef({});          // what the input handlers need of the current render
   const [, setFoot] = useState(false);   // the ground stop stood at can be walked from (redraws the stick labels)
   const [tap, setTap] = useState(null);   // where the floor was tapped: a ripple at that spot
@@ -203,25 +242,33 @@ export default function Showroom({ slug }) {
     let t0 = performance.now();
     const tick = (t) => {
       const w = walk.current, L = live.current, o = cam.current, fr = walker(L);
-      if (!w || !o || !inside.current || !fr) { walkPath.current = null; held.current.clear(); return; }
+      const V = vel.current;
+      if (!w || !o || !inside.current || !fr) { walkPath.current = null; held.current.clear(); V.f = V.s = V.t = V.p = 0; return; }
       const dt = Math.min(0.05, (t - t0) / 1000); t0 = t;
       const K = held.current; let busy = false;
       const f = (K.has('w') || K.has('arrowup') ? 1 : 0) - (K.has('s') || K.has('arrowdown') ? 1 : 0), sd = (K.has('d') ? 1 : 0) - (K.has('a') ? 1 : 0), turn = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0);
-      if (turn) { o.theta += turn * 1.7 * dt; busy = true; if (!f && !sd) push(); }
-      if (f || sd) {
-        walkPath.current = null;
+      // keys ask for a speed; the visitor comes up to it and slows from it over about a tenth of a second
+      const n = Math.hypot(f, sd) || 1, k = 1 - Math.exp(-dt / 0.1);
+      V.f += (f / n - V.f) * k; V.s += (sd / n - V.s) * k; V.t += (turn - V.t) * k;
+      if (Math.abs(V.t) > 0.02) { o.theta += V.t * 1.7 * dt; busy = true; if (Math.hypot(V.f, V.s) <= 0.03) push(); } else V.t = turn ? V.t : 0;
+      if (f || sd) walkPath.current = null;
+      if (Math.hypot(V.f, V.s) > 0.03) {
         // the way the eye looks, on the floor; a copy of a flat is mirrored, so is the step
-        const fx = -Math.cos(o.theta), fz = -Math.sin(o.theta), v = (1.7 * dt) / Math.hypot(f, sd);
-        const [nx, nz] = w.map.step(w.x, w.z, (fx * f - fz * sd) * v * fr.sx, (fz * f + fx * sd) * v * fr.sz);
-        standAt(nx, nz); busy = true;
+        const fx = -Math.cos(o.theta), fz = -Math.sin(o.theta), v = 1.9 * dt;
+        const [nx, nz] = w.map.step(w.x, w.z, (fx * V.f - fz * V.s) * v * fr.sx, (fz * V.f + fx * V.s) * v * fr.sz);
+        standAt(nx, nz); busy = true; V.p = 0;
       } else if (walkPath.current?.length) {
-        let left = 2.1 * dt, x = w.x, z = w.z;
+        if (!f && !sd) V.f = V.s = 0;
+        // a tapped or guided way: up to walking pace, and slowing over the last stretch
+        let rest = Math.hypot(walkPath.current[0][0] - w.x, walkPath.current[0][1] - w.z); for (let i = 1; i < walkPath.current.length; i++) rest += Math.hypot(walkPath.current[i][0] - walkPath.current[i - 1][0], walkPath.current[i][1] - walkPath.current[i - 1][1]);
+        V.p += (Math.min(2.1, 0.45 + rest * 2.6) - V.p) * (1 - Math.exp(-dt / 0.18));
+        let left = Math.max(0.25, V.p) * dt, x = w.x, z = w.z;
         while (left > 0 && walkPath.current.length) {
           const [px, pz] = walkPath.current[0], d = Math.hypot(px - x, pz - z);
           if (d <= left) { x = px; z = pz; left -= d; walkPath.current.shift(); } else { x += ((px - x) / d) * left; z += ((pz - z) / d) * left; left = 0; }
         }
         standAt(x, z); busy = true;
-      }
+      } else { V.p = 0; if (!f && !sd) V.f = V.s = 0; }
       if (busy) walkRaf.current = requestAnimationFrame(tick);
     };
     walkRaf.current = requestAnimationFrame(tick);
@@ -294,7 +341,7 @@ export default function Showroom({ slug }) {
     { const o = fitted(v0.orbit, v0.fit); delete o.fit; cam.current = { ...o }; home.current = { ...o }; }
     push();
     s.load(({ loaded, total }) => total && setProgress(Math.min(1, loaded / total)))
-      .then(() => { setProgress(1); setReady(true); })
+      .then(() => { setProgress(1); setReady(true); if (p.groundTour) s.prewalk(Object.fromEntries(p.groundTour.map((x) => [x.id, x.at]))); })
       .catch((e) => { console.error(e); setFailed(true); });
     const t0 = parseFloat(q.get('t')), d0 = parseInt(q.get('d'), 10);
     if (t0 >= 0 && t0 < 24) setHour(t0); else if (q.get('night') === '1') setHour(20.5);
@@ -323,7 +370,27 @@ export default function Showroom({ slug }) {
     let pinch0 = 0, r0 = 0, fov0 = 38, moved = 0, downAt = null;
     const lim = () => { const h = home.current || cam.current; return [h.r * 0.35, h.r * 2.4]; };
     const touch = () => { camTween.current?.kill(); setInteracted(true); setSpin(false); setPhoto(false); };
-    const down = (e) => { el.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; downAt = [e.clientX, e.clientY]; el.classList.add('dragging');
+    // what the hand leaves behind: a zoom still on its way to where the wheel asked for, and the turn a released drag carries on with
+    const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const G = { vth: 0, vph: 0, zr: null, zf: null, raf: 0, t: 0, at: 0 };
+    const phiLim = () => (inside.current ? [-0.9, 1.1] : [0.02, 1.45]);
+    const coast = () => {
+      if (G.raf) return; G.t = performance.now();
+      const tick = (t) => {
+        G.raf = 0; const o = cam.current; if (!o) return;
+        if (camTween.current?.isActive()) { G.vth = G.vph = 0; G.zr = G.zf = null; return; }   // a guided move has taken over
+        const dt = Math.min(0.05, (t - G.t) / 1000); G.t = t; let on = false; const k = 1 - Math.exp(-dt * 13);
+        if (G.zr != null) { o.r += (G.zr - o.r) * k; if (Math.abs(G.zr - o.r) < o.r * 0.0015) { o.r = G.zr; G.zr = null; } else on = true; }
+        if (G.zf != null) { o.fov += (G.zf - o.fov) * k; if (Math.abs(G.zf - o.fov) < 0.05) { o.fov = G.zf; G.zf = null; } else on = true; }
+        if (!pts.size && (Math.abs(G.vth) > 0.015 || Math.abs(G.vph) > 0.015)) {
+          const [lo, hi] = phiLim(); o.theta += G.vth * dt; o.phi = Math.max(lo, Math.min(hi, o.phi + G.vph * dt));
+          const f = Math.exp(-dt * 6); G.vth *= f; G.vph *= f; on = true;
+        } else if (!pts.size) G.vth = G.vph = 0;
+        push(); if (on) G.raf = requestAnimationFrame(tick);
+      };
+      G.raf = requestAnimationFrame(tick);
+    };
+    const down = (e) => { el.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; downAt = [e.clientX, e.clientY]; el.classList.add('dragging'); G.vth = G.vph = 0; G.zr = G.zf = null; G.at = performance.now();
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); r0 = cam.current.r; fov0 = cam.current.fov; } };
     const move = (e) => {
       if (!pts.has(e.pointerId)) return;
@@ -333,8 +400,12 @@ export default function Showroom({ slug }) {
         const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
         moved += Math.abs(dx) + Math.abs(dy); if (moved < 3) return;
         touch();
+        const th0 = o.theta, ph0 = o.phi;
         if (inside.current) { o.theta -= dx * 0.004 * (o.fov / 72); o.phi = Math.max(-0.9, Math.min(1.1, o.phi - dy * 0.004 * (o.fov / 72))); }   // standing in a room: the drag turns the head
         else { o.theta += dx * 0.006; o.phi = Math.max(0.02, Math.min(1.45, o.phi + dy * 0.004)); }
+        // how fast the hand is turning the view, for the moment it lets go
+        const now = performance.now(), dtm = Math.max(0.004, Math.min(0.1, (now - G.at) / 1000)); G.at = now;
+        G.vth = G.vth * 0.55 + ((o.theta - th0) / dtm) * 0.45; G.vph = G.vph * 0.55 + ((o.phi - ph0) / dtm) * 0.45;
       } else if (pts.size === 2) {
         touch();
         const [a, b] = [...pts.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -346,9 +417,15 @@ export default function Showroom({ slug }) {
     const up = (e) => {
       // a tap (no drag) on a flat block opens that flat
       if (e.type === 'pointerup' && pts.size === 1 && moved < 6 && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) { if (inside.current) walkFns.current.walkTo?.(e.clientX, e.clientY); else { const f = api.current?.pickFlat(e.clientX, e.clientY); if (f) tapFlat.current?.(f.key); } }
-      pts.delete(e.pointerId); if (!pts.size) el.classList.remove('dragging'); if (pts.size === 1) { const [only] = pts.values(); pts.clear(); pts.set(e.pointerId, only); } };
+      pts.delete(e.pointerId); if (!pts.size) el.classList.remove('dragging');
+      // let go while still moving: the view carries on a little and settles
+      if (!pts.size) { if (e.type === 'pointerup' && moved >= 6 && performance.now() - G.at < 70 && !still() && !camTween.current?.isActive()) { const m = inside.current ? 2.2 : 3.2; G.vth = Math.max(-m, Math.min(m, G.vth)); G.vph = Math.max(-m, Math.min(m, G.vph * 0.6)); coast(); } else G.vth = G.vph = 0; } if (pts.size === 1) { const [only] = pts.values(); pts.clear(); pts.set(e.pointerId, only); } };
     const wheel = (e) => { e.preventDefault(); touch(); const [lo, hi] = lim(); const o = cam.current;
-      if (inside.current) o.fov = Math.max(40, Math.min(88, o.fov + e.deltaY * 0.03)); else o.r = Math.max(lo, Math.min(hi, o.r * Math.exp(e.deltaY * 0.0012))); push(); };
+      // the wheel sets where the zoom is going; the view eases there instead of stepping notch by notch
+      const dy = Math.max(-240, Math.min(240, e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY));
+      if (inside.current) { G.zf = Math.max(40, Math.min(88, (G.zf ?? o.fov) + dy * 0.03)); if (still()) { o.fov = G.zf; G.zf = null; } }
+      else { G.zr = Math.max(lo, Math.min(hi, (G.zr ?? o.r) * Math.exp(dy * 0.0012))); if (still()) { o.r = G.zr; G.zr = null; } }
+      if (still()) push(); else coast(); };
     const hover = (e) => { if (pts.size || e.pointerType !== 'mouse') return; const s = api.current; if (!s || s.state.flats < 0.5) return; const f = s.pickFlat(e.clientX, e.clientY); const k = f?.key || null; if (s.state.flatHot !== k) { s.set({ flatHot: k }); el.style.cursor = k ? 'pointer' : ''; } };
     const key = (e) => {
       if (e.target.closest?.('input,textarea')) return;
@@ -361,19 +438,22 @@ export default function Showroom({ slug }) {
       }
       const o = cam.current; let hit = true;
       const ins = inside.current;
-      if (e.key === 'ArrowLeft') o.theta -= 0.12; else if (e.key === 'ArrowRight') o.theta += 0.12;
-      else if (e.key === 'ArrowUp') o.phi = ins ? Math.max(-0.9, o.phi - 0.08) : Math.min(1.45, o.phi + 0.08); else if (e.key === 'ArrowDown') o.phi = ins ? Math.min(1.1, o.phi + 0.08) : Math.max(0.02, o.phi - 0.08);
-      else if (ins && (e.key === '+' || e.key === '=')) o.fov = Math.max(40, o.fov - 5); else if (ins && e.key === '-') o.fov = Math.min(88, o.fov + 5);
-      else if (e.key === '+' || e.key === '=') o.r *= 0.9; else if (e.key === '-') o.r *= 1.1;
+      // each press is a nudge that eases out (the same turn and zoom as before, spread over a few frames)
+      const soft = !still(), [zlo, zhi] = lim();
+      if (e.key === 'ArrowLeft') { if (soft) G.vth -= 0.72; else o.theta -= 0.12; } else if (e.key === 'ArrowRight') { if (soft) G.vth += 0.72; else o.theta += 0.12; }
+      else if (e.key === 'ArrowUp') { if (soft) G.vph += ins ? -0.48 : 0.48; else o.phi = ins ? Math.max(-0.9, o.phi - 0.08) : Math.min(1.45, o.phi + 0.08); }
+      else if (e.key === 'ArrowDown') { if (soft) G.vph += ins ? 0.48 : -0.48; else o.phi = ins ? Math.min(1.1, o.phi + 0.08) : Math.max(0.02, o.phi - 0.08); }
+      else if (ins && (e.key === '+' || e.key === '=' || e.key === '-')) { const to = Math.max(40, Math.min(88, (G.zf ?? o.fov) + (e.key === '-' ? 5 : -5))); if (soft) G.zf = to; else o.fov = to; }
+      else if (e.key === '+' || e.key === '=' || e.key === '-') { const to = Math.max(zlo, Math.min(zhi, (G.zr ?? o.r) * (e.key === '-' ? 1.1 : 0.9))); if (soft) G.zr = to; else o.r = to; }
       else if (e.key === 'Escape') { const l = live.current; if (l.overlay) { setOpen(null); setSheet(null); setTip(-1); } else fns.current.goUp(); hit = false; } else hit = false;
-      if (hit) { e.preventDefault(); touch(); push(); }
+      if (hit) { e.preventDefault(); touch(); push(); if (soft) coast(); }
     };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointermove', hover);
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     const keyUp = (e) => held.current.delete(e.key.toLowerCase()), keysOff = () => held.current.clear();
     el.addEventListener('wheel', wheel, { passive: false }); addEventListener('keydown', key); addEventListener('keyup', keyUp); addEventListener('blur', keysOff);
     return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointermove', hover); el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up); el.removeEventListener('wheel', wheel); removeEventListener('keydown', key); removeEventListener('keyup', keyUp); removeEventListener('blur', keysOff); };
+      el.removeEventListener('pointercancel', up); el.removeEventListener('wheel', wheel); cancelAnimationFrame(G.raf); removeEventListener('keydown', key); removeEventListener('keyup', keyUp); removeEventListener('blur', keysOff); };
   }, [push]);
 
   // opened straight onto the ground-floor walk: the walk map can only be made once the model is in
@@ -624,14 +704,15 @@ export default function Showroom({ slug }) {
       if (!walk.current || walk.current.type !== flat.type) { const map = s.unitWalk(flat.type); walk.current = map ? { map, type: flat.type, x: r.stand[0], z: r.stand[1] } : null; }
       walkPath.current = null; held.current.clear();
       const st = walk.current?.map.start[r.key] || r.stand;
-      if (walk.current) { walk.current.x = st[0]; walk.current.z = st[1]; }
+      const from = walk.current && inside.current && room ? [walk.current.x, walk.current.z] : null;   // already standing in a room of this flat
       const x = st[0] * flat.sx, z = st[1] * flat.sz, dx = r.look[0] * flat.sx, dz = r.look[1] * flat.sz;
       const small = r.size[0] * r.size[1] < 5;
       // the eye turns about a point 2 cm ahead of it, so it stays on the standing point and never backs into a wall
       const dl = Math.hypot(dx, dz) || 1, R = 0.02;
       const to = { tx: x, ty: y0 + 1.5, tz: z, theta: Math.atan2(-dz, -dx), phi: small ? 0.12 : 0.07, r: R, fov: small ? 84 : 76 };
-      if (inside.current && room) hop(() => flyTo(to, { duration: 0 }));      // already standing in a room: step, do not fly through the wall
-      else flyTo(to, { duration: 1.4 });
+      // already standing in a room: walk there through the doorways; with no way on foot, step behind a dip (never fly through the wall)
+      if (inside.current && room && stroll(walk.current?.map, from, st, flat.sx, flat.sz, to, { maxLen: 16 })) { /* on the way */ }
+      else { if (walk.current) { walk.current.x = st[0]; walk.current.z = st[1]; } if (inside.current && room) hop(() => flyTo(to, { duration: 0 })); else flyTo(to, { duration: 1.4 }); }
       inside.current = true;
       stateTo({ ...base, inside: true }, { duration: 0.4 });
     } else {
@@ -653,10 +734,13 @@ export default function Showroom({ slug }) {
     const gm = lv ? api.current.levelWalk(lv, stands) : api.current.groundWalk(stands);
     setWalkLevel(lv); if (trip) setTrip(null);
     const st = lv ? gm?.nearest(g.at[0], g.at[1], 1.5) : gm?.start[g.id], near = st && Math.hypot(st[0] - g.at[0], st[1] - g.at[1]) < 1.2;   // a stop with no free ground beside it stays a fixed look-out
+    const was = stepping && walk.current?.type === 'ground' && walk.current.map === gm ? [walk.current.x, walk.current.z] : null;
     walk.current = near ? { map: gm, type: 'ground', level: lv, x: st[0], z: st[1] } : null; walkPath.current = null; setFoot(!!near);
     const at = near ? st : g.at;
     const to = { tx: at[0], ty: yOf(lv || p.levels[0][0]) + 1.55, tz: at[1], theta: Math.atan2(-dz, -dx), phi: g.pitch ? (-g.pitch * Math.PI) / 180 : 0.03, r: 0.05, fov: 76 };
-    if (stepping) hop(() => flyTo(to, { duration: 0 })); else flyTo(to, { duration: instant ? 0 : 1.6 });
+    // from stop to stop: on foot when the way is short enough to watch, behind a dip otherwise
+    if (stepping && near && was && (walk.current.x = was[0], walk.current.z = was[1], stroll(gm, was, st, 1, 1, to))) { /* on the way */ }
+    else { if (near) { walk.current.x = st[0]; walk.current.z = st[1]; } if (stepping) hop(() => flyTo(to, { duration: 0 })); else flyTo(to, { duration: instant ? 0 : 1.6 }); }
     stateTo({ focus: null, cut: 0, explode: 0, finish: 0, unitAlpha: 0 }, { duration: instant ? 0.01 : 0.6 });
   }
   useEffect(() => { if (pendingRoom.current && roomList.some((r) => r.key === pendingRoom.current)) { const k = pendingRoom.current; pendingRoom.current = null; selectRoom(k); } });
@@ -769,6 +853,20 @@ export default function Showroom({ slug }) {
   const [dims, setDims] = useState(false), [ft, setFt] = useState(false), dimEl = useRef(null);
   const panoKey = panoSpots ? (panoSpots[panoRoom] ? panoRoom : panoSpots[room] ? room : (roomList.find((r) => r.cat === 'living' && panoSpots[r.key]) || roomList.find((r) => panoSpots[r.key]) || {}).key || null) : null;
   const panoLinks = panoKey ? roomList.filter((r) => r.key !== panoKey && panoSpots[r.key]).map((r) => ({ key: r.key, label: r.label, dir: [panoSpots[r.key].x - panoSpots[panoKey].x, panoSpots[r.key].z - panoSpots[panoKey].z] })) : null;
+  // the next likely step is fetched before it is asked for, so its wait hides behind what the visitor is doing now
+  useEffect(() => {
+    const s = api.current; if (!ready || !s || navigator.connection?.saveData) return undefined;
+    const img = (u) => { const im = new Image(); im.decoding = 'async'; im.src = u; };
+    const t = setTimeout(() => {
+      if (mode === 'interior' || tripPick) p.units.reduce((c, u) => c.then(() => s.loadUnit(u.id)).catch(() => {}), Promise.resolve());   // the flat picker is open: its flats, one after another
+      if (mode === 'unit' && unit && p.stills && panoSpots) {
+        if (!pano && panoKey) img(stillUrl(`${p.stills.base}/unit_${unit}_pano_${panoKey}.webp`));   // in a flat: the 360° photo its button opens
+        if (pano && panoLinks) panoLinks.map((l) => [Math.hypot(l.dir[0], l.dir[1]), l.key]).sort((a, b) => a[0] - b[0]).slice(0, 2).forEach(([, k]) => img(stillUrl(`${p.stills.base}/unit_${unit}_pano_${k}.webp`)));   // in a photo: the two nearest it leads to
+      }
+    }, 1700);   // after the move into this view has come to rest: unpacking a model costs a long frame
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mode, tripPick, unit, pano, panoKey]);
   const thumbOf = (k) => (panoSpots?.[k] ? stillUrl(`${p.stills.base}/unit_${unit}_thumb_${k}.webp`) : null);
   useEffect(() => { if (!pano) setPanoRoom(null); }, [pano]);
   useEffect(() => { setPhotoOk(false); }, [still]);
@@ -859,10 +957,13 @@ export default function Showroom({ slug }) {
     doorTok.current++; setDoorSt(null); s.doors?.shut();
     inside.current = true; walkPath.current = null; held.current.clear(); setTripGoing(false); setLiftSt(null);
     if (!glide) s.lifts?.setAt(liftId(t), t.leg >= 3 ? t.level : G0);
+    const was = !instant && !glide && m && walk.current?.type === 'ground' && walk.current.map === m ? [walk.current.x, walk.current.z] : null;   // on this floor already: Skip and Back are walked when the way is short
     walk.current = m ? { map: m, type: 'ground', level: lv === G0 ? null : lv, x: at[0], z: at[1] } : null; setFoot(!!m);
     setStop(si); setMode('ground'); setView('entrance'); setUnit(null); setFlat(null); setRoom(null); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setSpin(false); setPhoto(false); setPano(false);
     const to = { tx: at[0], ty: yOf(lv) + 1.55, tz: at[1], theta: Math.atan2(-dz, -dx), phi: 0.03, r: 0.05, fov: 76 };
-    if (glide) flyTo(to, { duration: 0.7 }); else if (instant) flyTo(to, { duration: 0 }); else hop(() => flyTo(to, { duration: 0 }));
+    if (glide) flyTo(to, { duration: 0.7 }); else if (instant) flyTo(to, { duration: 0 });
+    else if (was && (walk.current.x = was[0], walk.current.z = was[1], stroll(m, was, at, 1, 1, to, { maxLen: 14 }))) { /* on the way */ }
+    else { if (walk.current) { walk.current.x = at[0]; walk.current.z = at[1]; } hop(() => flyTo(to, { duration: 0 })); }
     stateTo({ focus: null, cut: 0, explode: 0, finish: 0, unitAlpha: 0 }, { duration: 0.3 });
   }
   // ---------- the lift: call it, step in, press the floor, ride, step out ----------
@@ -897,6 +998,7 @@ export default function Showroom({ slug }) {
   function tripStart(f, lv, leg = 0, opts) {
     if (!canTrip || !api.current) return;
     const t = { key: f.key, type: f.type, sx: f.sx, sz: f.sz, east: f.at[0] > 0, level: lv, leg };
+    api.current.prewalk(Object.fromEntries(groundStops.map((x) => [x.id, x.at])), lv);   // the flat's floor, worked out while the visitor is still downstairs
     tripRef.current = t; setTripPick(false); setIntLevel(lv); setTrip(t); setMode('ground'); setStop(tripPoint(t, Math.min(leg, 3))[3]); setSheet(null);
     if (leg >= 3) tripFindDoor(t).then(() => { if (tripRef.current?.key === t.key) tripPlace(t, opts); }); else { tripPlace(t, opts); api.current.loadUnit(f.type).catch(() => {}); }
   }
@@ -962,7 +1064,7 @@ export default function Showroom({ slug }) {
   // arriving: the end of a leg is reached on foot, by the guided walk or on the visitor's own
   useEffect(() => {
     if (!trip || mode !== 'ground') return undefined;
-    const id = setInterval(() => { const t = tripRef.current, w = walk.current; if (!t || !w || t.leg === 2 || t.leg > 3) return;
+    const id = setInterval(() => { const t = tripRef.current, w = walk.current; if (!t || !w || t.leg === 2 || t.leg > 3 || camTween.current?.isActive()) return;
       if (t.leg === 3 && tripDoor.current?.key !== t.key + t.level) return;
       const [x, z, lv] = tripPoint(t, t.leg + 1); if ((w.level || G0) !== lv) return;
       if (!walkPath.current?.length && tripGoing) setTripGoing(false);
@@ -1018,6 +1120,7 @@ export default function Showroom({ slug }) {
     { label: 'How it works', icon: IC.help, go: () => { setSheet(null); setTip(0); } },
   ].filter(Boolean);
   const unitRow = curUnit && p.finish?.schedule?.rows.find((r) => r.flat === `Unit ${curUnit.id}` || r.flat === curUnit.id);
+  const [sheetV, sheetOut] = useLinger(sheet), [toastV, toastOut] = useLinger(toast, 220), [, loadOut] = useLinger(!ready, 450);
   const card = (() => {
     if (!open) return null;
     const ext = extPins.find((h) => h.id === open);
@@ -1075,7 +1178,7 @@ export default function Showroom({ slug }) {
   })();
 
   return (
-    <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}`} style={{ '--accent': p.accent, '--accent-ink': p.accentInk || p.accent }}>
+    <div ref={root} className={`sr${night ? ' sr-night' : ''}${ready ? ' sr-ready' : ''}${sheetOut ? ' sheet-out' : ''}${toastOut ? ' toast-out' : ''}`} style={{ '--accent': p.accent, '--accent-ink': p.accentInk || p.accent }}>
       <h1 className="sr-vh">{p.name}: 3D showroom</h1>
       <p className="sr-vh" role="status" aria-live="polite">{say}</p>
       <div className={`sr-fade${fade ? ' on' : ''}`} aria-hidden="true" />
@@ -1096,8 +1199,8 @@ export default function Showroom({ slug }) {
         ? <PanoView src={stillUrl(`${p.stills.base}/unit_${unit}_pano_${panoKey}.webp`)} heading={-90} label={`${roomList.find((r) => r.key === panoKey)?.label || 'Room'} · flat ${unit}`} note="Rendered 360° photo · drag to look, tap a room name to step there · finishes indicative" links={panoLinks} onGo={setPanoRoom} onClose={goUp} />
         : <PanoView src={stillUrl(`${p.stills.base}/unit_${unit}_pano.webp`)} heading={panoOf.heading || 0} label={curUnit?.name || 'Flat'} onClose={goUp} />)}
 
-      {!ready && (
-        <div className="sr-loading" aria-live="polite">
+      {(!ready || loadOut) && (
+        <div className={`sr-loading${ready ? ' out' : ''}`} aria-live="polite" aria-hidden={ready || undefined}>
           <p className="k">{p.developer}</p>
           <p className="h">{p.name}</p>
           <div className="bar"><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>
@@ -1238,7 +1341,7 @@ export default function Showroom({ slug }) {
         )}
       </footer>
 
-      {sheet === 'more' && (
+      {sheetV === 'more' && (
         <div className="sr-sheet sr-more" role="dialog" aria-label="Other views and tools">
           <div className="hd"><b>More</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <p className="k">Views of the building</p>
@@ -1256,7 +1359,7 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {sheet === 'places' && nav && (
+      {sheetV === 'places' && nav && (
         <div className="sr-sheet sr-places" role="dialog" aria-label="Places to step to">
           <div className="hd"><b>{nav.kicker}</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           {plan && (
@@ -1281,7 +1384,7 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {sheet === 'lift' && trip && (
+      {sheetV === 'lift' && trip && (
         <div className="sr-sheet sr-lift" role="dialog" aria-label="Lift buttons">
           <div className="hd"><b>Lift {trip.east ? 'A' : 'B'} · press your floor</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <p>Flat {trip.type} is on the {levelLabel(trip.level).toLowerCase()}: its button is lit.</p>
@@ -1293,7 +1396,7 @@ export default function Showroom({ slug }) {
           </div>
         </div>
       )}
-      {sheet === 'flats' && flatLevels && (
+      {sheetV === 'flats' && flatLevels && (
         <div className="sr-sheet sr-flats" role="dialog" aria-label={`Flats on the ${levelLabel(intLevel).toLowerCase()}`}>
           <div className="hd"><b>{tripPick ? 'Which flat are you visiting?' : `${flats.length} flats · ${levelLabel(intLevel)}`}</b><button type="button" className="x" onClick={() => { setSheet(null); setTripPick(false); }} aria-label="Close">×</button></div>
           {tripPick && <div className="lv" role="group" aria-label="Floor">{flatLevels.map((lv) => <button type="button" key={lv} className={lv === intLevel ? 'on' : ''} aria-pressed={lv === intLevel} onClick={() => setIntLevel(lv)}>{levelLabel(lv).replace(/ floor/i, '')}</button>)}</div>}
@@ -1309,7 +1412,7 @@ export default function Showroom({ slug }) {
           </ul>
         </div>
       )}
-      {sheet === 'leave' && (
+      {sheetV === 'leave' && (
         <div className="sr-sheet sr-leave" role="dialog" aria-label="Leave the 3D showroom?">
           <div className="hd"><b>Open the guided tour?</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <p className="fine">The guided tour is a separate page that you scroll through. It leaves the 3D showroom; the browser’s Back button brings you back here.</p>
@@ -1317,7 +1420,7 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {sheet === 'units' && (
+      {sheetV === 'units' && (
         <div className="sr-sheet" role="dialog" aria-label="Flat types">
           <div className="hd"><b>Flat types</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <ul>
@@ -1337,7 +1440,7 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {sheet === 'floors' && (
+      {sheetV === 'floors' && (
         <div className="sr-sheet sr-floors" role="dialog" aria-label="Floors">
           <div className="hd"><b>Floor by floor</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <div className="sr-seg" role="tablist" aria-label="How to show the floor">
@@ -1358,14 +1461,14 @@ export default function Showroom({ slug }) {
         </div>
       )}
 
-      {sheet === 'clock' && (
+      {sheetV === 'clock' && (
         <SunClock hour={hour} doy={doy} sun={sunInfo} playing={playing} accent={p.accent}
           onHour={(h) => { timeTween.current?.kill(); setPlaying(false); setHour(h); }}
           onPreset={(h) => timeTo(h)} onDoy={setDoy} onPlay={() => { timeTween.current?.kill(); setPlaying(!playing); }}
           onNight={toggleNight} onClose={() => setSheet(null)} />
       )}
 
-      {sheet === 'info' && (
+      {sheetV === 'info' && (
         <div className="sr-sheet sr-info" role="dialog" aria-label="About this model">
           <div className="hd"><b>About this model</b><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close">×</button></div>
           <p>{p.blurb}</p>
@@ -1377,7 +1480,7 @@ export default function Showroom({ slug }) {
       )}
 
       {ready && hint && tip < 0 && !sheet && <div className="sr-hint" key={hint} role="status"><i aria-hidden="true" />{hint}</div>}
-      {toast && <div className="sr-toast" role="status">{toast}</div>}
+      {toastV && <div className="sr-toast" role="status">{toastV}</div>}
 
       {tipT && (
         <div className="sr-tips" role="dialog" aria-label="How the showroom works">

@@ -317,3 +317,26 @@ shading image with a newer model, whose shading layout is packed differently, an
 surfaces (dark patches on walls and terrace). `next.config.mjs` now takes a version from each file's contents at build
 time and `lib/assetV.js` adds it to the address (`kk_ao.webp?v=...`), so a changed file is always fetched afresh.
 
+## Smoothness: hand-offs without long frames or cuts (Dec 2026)
+
+The frame rate was steady, but each hand-off began with one long frame (130-350 ms) and several steps were cuts.
+
+- **Programs before first sight.** Every material has a solid and a see-through form (while it fades), and the
+  cut-away, flat picker and finished floor bring materials of their own. `warm()` in `lib/projectStage.js` puts each
+  state on once behind the loading screen, compiles its programs off the main thread and draws one frame of it into a
+  one-pixel buffer (shadow pass and geometry). Adds about 0.3 s to loading.
+- **Flats made ready in small jobs.** `warmUnit()` queues a flat's programs, textures (one at a time) and geometry (24
+  meshes at a time) between frames; flats that arrive together are unpacked one after another.
+- **Walk maps ahead of need.** `buildWalkMapIdle` (`lib/walk.js`) works a map out a few milliseconds at a time;
+  `prewalk()` starts the ground floor after loading and the flat's floor when a journey starts. A caller that needs a
+  map sooner finishes it at once.
+- **Fetching ahead.** With the flat picker open, the flats are fetched (after the camera has settled); in a flat, its
+  360 photo; in a photo, the two nearest it leads to. Skipped when the browser asks to save data.
+- **Walked, not cut.** Room to room, ground stop to stop, and Skip / Back within a floor are walked along the walk map
+  (`stroll` in `Showroom.jsx`), eased, the eye following the way. With no way on foot, or one too long to watch
+  (22 m, 14 m for Skip / Back), the short dip to dark remains.
+- **Input.** The wheel and +/- set where the zoom is going and the view eases there; a released drag coasts and
+  settles; arrow keys nudge; W A S D and tapped paths come up to pace and slow down. All off under reduced motion.
+- **Interface.** Sheets, the toast and the loading screen fade out (`useLinger`) instead of vanishing.
+- **Effects.** When frames run slow, the top tier's contact shading fades out before the tier steps down.
+
