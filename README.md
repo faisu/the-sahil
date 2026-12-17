@@ -295,3 +295,25 @@ A visitor can arrive at a flat the way a resident does. `Showroom.jsx` keeps a `
 `build.py` (`lobby_finish`) finds the entrance lobby, hall and lift lobbies from the walls and gives them a tiled floor, tile cladding to 1.2 m under a granite band, paint above, a flat ceiling with downlights, letter boxes, and a glazed portal at the lobby mouth; the lift lobbies of floors 1–5 get the floor and wall finish. These are new model categories (`LobbyFloor`, `LobbyClad`, `LobbyPaint`, `LobbyCeil`, `LobbyTrim`, `LobbyLight`, `FurnSteel`), coloured in `lib/atmosphere.js` from the proposed material schedule; the floor tile is drawn in code (no image file). They are baked with the rest of the core, so they carry the same ambient-occlusion light; there is no separate lamp bake. The parked cars are six models of the Kenney Car Kit 3.1 (CC0, kenney.nl/assets/car-kit; source and checksum in `Dadamiya/assets_cc0/kenney_car-kit/SOURCE.md`), placed by `facade.py` (`car_model`) in four paint colours; their faces are sorted into the showroom's own paint, glass, trim, tyre and lamp categories, so the kit's texture does not ship. Without the kit folder the build falls back to a profile-built car (`car`). All of it is indicative, not a finish or fitting list.
 
 Headless Chrome logs `net::ERR_ABORTED` for some `/api/scene/part/*` requests. Traced at network level: every byte arrives (data received equals `Content-Length`) and the model loads; the abort is only logged when the body is read as a stream, which `fetchModel` does to show the loading percentage. Read in one piece it never appears.
+
+## Flat doors and asset versions (Dec 2026)
+
+**The flat's door.** The journey's last stop is in front of the flat's entrance door, shut, with a number plate.
+"Open the door" (or a tap on the door) fetches the flat's furnished model, puts it in place behind the door, swings the
+leaf in and walks the visitor through; the flat's own room walk then takes over without a cut. A failed download leaves
+the visitor at the shut door with the usual message, and the button tries again.
+
+- `lib/doors.js` hangs the doors (frame, leaf, handle, plate, an unseen stop for the walk maps) on every flat floor from
+  `project.entryDoors` in `lib/projects.js`: the two jambs and the way in for the unmirrored flat of each type.
+- The model leaves those leaves out: `entry_doors` in `tools/dadamiya/configs.py` lists their hinges.
+- A shut door is not walked through, so free walking on an upper floor stays in the lift lobby and staircase.
+- The door numbers are provisional (floor, then 01-06 round wing A and 07-12 round wing B): replace
+  `entryDoors.number` when the developer's numbering is known.
+- URL: `leg=4` is the door. Browser Back from inside the flat returns to the shut door, then to the lift lobby.
+
+**Asset versions.** `/assets` is served as immutable, but the baked shading (`kk_ao.webp`), the other textures and the
+rendered stills keep their names when they are baked or rendered again. A returning browser then paired its stored
+shading image with a newer model, whose shading layout is packed differently, and the shading landed on the wrong
+surfaces (dark patches on walls and terrace). `next.config.mjs` now takes a version from each file's contents at build
+time and `lib/assetV.js` adds it to the address (`kk_ao.webp?v=...`), so a changed file is always fetched afresh.
+

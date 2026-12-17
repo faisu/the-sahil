@@ -12,6 +12,7 @@ import { sunTimes, dayOfYear } from '@/lib/atmosphere';
 import SunClock from '@/components/SunClock';
 import ThumbSticks from './ThumbSticks';
 import PanoView from '@/components/PanoView';
+import { stillUrl } from '@/lib/assetV.js';
 
 // Full-screen 3D showroom for a Dadamiya project: free orbit with pinch / wheel zoom, camera
 // presets, exterior / interior (furnished cut-away) toggle, hotspots with feature cards, flat-type
@@ -103,7 +104,7 @@ export default function Showroom({ slug }) {
   const [stop, setStop] = useState(null);               // index of the stop stood at, null = not on the walk
   // the way in: from the entrance through the lobby and the lift to the door of one flat, a leg at a time
   // { key, type, sx, sz, level, leg }: leg 0 entrance, 1 lobby, 2 at the lift, 3 on the flat's floor, 4 at the flat
-  const [trip, setTrip] = useState(null), tripRef = useRef(null), tripDoor = useRef(null), [tripGoing, setTripGoing] = useState(false), [tripPick, setTripPick] = useState(false);
+  const [trip, setTrip] = useState(null), tripRef = useRef(null), tripDoor = useRef(null), [tripGoing, setTripGoing] = useState(false), [tripPick, setTripPick] = useState(false), [doorSt, setDoorSt] = useState(null), doorTok = useRef(0), tripOpenRef = useRef(null);
   tripRef.current = trip;
   const [liftSt, setLiftSt] = useState(null);           // at the lift: null, calling, open, stepping, in, riding, arrived
   const [walkLevel, setWalkLevel] = useState(null);     // free walking on an upper floor (after leaving the guided way there)
@@ -230,6 +231,7 @@ export default function Showroom({ slug }) {
     const s = api.current, w = walk.current, L = live.current, fr = walker(L); if (!s || !w || !fr) return;
     if (camTween.current?.isActive()) return;
     if (fr.ground) {   // the ground floor: the spot of the floor under the tap, if it is in sight and can be walked to
+      const tt = tripRef.current; if (tt?.leg === 4 && s.doorUnder(cx, cy, tt.level, tt.key)) { tripOpenRef.current?.(); return; }   // a tap on the flat's door opens it
       const g = s.floorPoint(cx, cy, w.map.y0); if (!g || !s.sight([g[0], g[1] + 0.25, g[2]])) return;
       const tgt = w.map.nearest(g[0], g[2], 0.8, [w.x, w.z]), way = tgt && w.map.path(w.x, w.z, tgt[0], tgt[1]);
       if (way) { walkPath.current = way; setTap({ x: cx, y: cy, k: performance.now() }); walkLoop(); }
@@ -757,8 +759,8 @@ export default function Showroom({ slug }) {
   const tod = !sunInfo || sunInfo.el > 3 ? 'day' : sunInfo.el > -9 ? 'dusk' : 'night';
   const still = (() => {
     const st = p.stills; if (!st) return null;
-    if (mode === 'unit' && unit && st.units?.[unit]?.living) return `${st.base}/unit_${unit}_living.webp`;
-    if (mode === 'exterior' && !level && !extLevel && !explode && st.views?.includes(view)) return `${st.base}/hero_${view}_${tod}.webp`;
+    if (mode === 'unit' && unit && st.units?.[unit]?.living) return stillUrl(`${st.base}/unit_${unit}_living.webp`);
+    if (mode === 'exterior' && !level && !extLevel && !explode && st.views?.includes(view)) return stillUrl(`${st.base}/hero_${view}_${tod}.webp`);
     return null;
   })();
   const panoSpots = mode === 'unit' && unit ? p.stills?.units?.[unit]?.panos || null : null;   // photo walk: a 360° render per room
@@ -767,7 +769,7 @@ export default function Showroom({ slug }) {
   const [dims, setDims] = useState(false), [ft, setFt] = useState(false), dimEl = useRef(null);
   const panoKey = panoSpots ? (panoSpots[panoRoom] ? panoRoom : panoSpots[room] ? room : (roomList.find((r) => r.cat === 'living' && panoSpots[r.key]) || roomList.find((r) => panoSpots[r.key]) || {}).key || null) : null;
   const panoLinks = panoKey ? roomList.filter((r) => r.key !== panoKey && panoSpots[r.key]).map((r) => ({ key: r.key, label: r.label, dir: [panoSpots[r.key].x - panoSpots[panoKey].x, panoSpots[r.key].z - panoSpots[panoKey].z] })) : null;
-  const thumbOf = (k) => (panoSpots?.[k] ? `${p.stills.base}/unit_${unit}_thumb_${k}.webp` : null);
+  const thumbOf = (k) => (panoSpots?.[k] ? stillUrl(`${p.stills.base}/unit_${unit}_thumb_${k}.webp`) : null);
   useEffect(() => { if (!pano) setPanoRoom(null); }, [pano]);
   useEffect(() => { setPhotoOk(false); }, [still]);
   useEffect(() => { if (!still) setPhoto(false); }, [still]);
@@ -835,22 +837,15 @@ export default function Showroom({ slug }) {
     return tripDoor.current?.key === t.key + t.level ? [...tripDoor.current.pt, t.level, li] : [...L.at, t.level, li];
   };
   const tripMap = (lv) => api.current?.levelWalk(lv, Object.fromEntries(groundStops.map((x) => [x.id, x.at])));
-  // the flat's door, found on the floor itself: of its rooms, the one with the shortest walk from the lift is where one comes in
+  // the flat's entrance door (lib/doors.js): the journey's last stop is in front of it, shut
+  const tripDoorOf = (t) => api.current?.doors?.info(t.level, t.key) || null;
   async function tripFindDoor(t) {
     if (tripDoor.current?.key === t.key + t.level) return tripDoor.current;
-    const s = api.current; await s.loadUnit(t.type);
-    const m = tripMap(t.level), L = tripLift(t).at, from = m?.nearest(L[0], L[1], 1.5); if (!m || !from) return null;
-    let best = null;
-    for (const r of s.unitRooms(t.type)) {
-      if (!r.stand || r.cat === 'passage' || r.size[0] * r.size[1] <= 1 || !(r.clear >= 0.15)) continue;
-      const to = m.nearest(r.stand[0] * t.sx, r.stand[1] * t.sz, 0.9, from), way = to && m.path(from[0], from[1], to[0], to[1]); if (!way) continue;
-      let len = 0, a = from; for (const b of way) { len += Math.hypot(b[0] - a[0], b[1] - a[1]); a = b; }
-      if (!best || len < best.len) best = { len, pt: to, room: r.key };
-    }
-    return (tripDoor.current = best && { ...best, key: t.key + t.level });
+    const i = tripDoorOf(t), m = i && tripMap(t.level), L = tripLift(t).at, from = m?.nearest(L[0], L[1], 1.5), pt = from && m.nearest(i.stand[0], i.stand[1], 1.2, from);
+    return (tripDoor.current = pt ? { pt, key: t.key + t.level } : null);
   }
   // put the visitor down at a leg's standing point, looking the way the walk goes on
-  const liftId = (t) => (t.east ? 'a' : 'b'), liftBusy = () => liftSt === 'calling' || liftSt === 'riding' || liftSt === 'stepping';
+  const liftId = (t) => (t.east ? 'a' : 'b'), liftBusy = () => liftSt === 'calling' || liftSt === 'riding' || liftSt === 'stepping' || !!doorSt;
   function tripPlace(t, { instant = false, glide = false } = {}) {
     const s = api.current; if (!s) return;
     const [x0, z0, lv, si] = tripPoint(t, t.leg), m = tripMap(lv), at = m?.nearest(x0, z0, 1.5) || [x0, z0];
@@ -860,6 +855,8 @@ export default function Showroom({ slug }) {
     // look the way the walk goes on: along the first stretch of the path, not straight at the far end through the walls
     if (nx && m) { const to = m.nearest(nx[0], nx[1], 1.5, at), way = to && m.path(at[0], at[1], to[0], to[1]), a1 = way && (way.find((q2) => Math.hypot(q2[0] - at[0], q2[1] - at[1]) > 1.6) || way[way.length - 1]);
       if (a1 && Math.hypot(a1[0] - at[0], a1[1] - at[1]) > 0.3) { dx = a1[0] - at[0]; dz = a1[1] - at[1]; } }
+    if (t.leg === 4) { const d = tripDoorOf(t); if (d) { dx = d.c[0] - at[0]; dz = d.c[1] - at[1]; } }   // at the door: face it
+    doorTok.current++; setDoorSt(null); s.doors?.shut();
     inside.current = true; walkPath.current = null; held.current.clear(); setTripGoing(false); setLiftSt(null);
     if (!glide) s.lifts?.setAt(liftId(t), t.leg >= 3 ? t.level : G0);
     walk.current = m ? { map: m, type: 'ground', level: lv === G0 ? null : lv, x: at[0], z: at[1] } : null; setFoot(!!m);
@@ -900,14 +897,14 @@ export default function Showroom({ slug }) {
   function tripStart(f, lv, leg = 0, opts) {
     if (!canTrip || !api.current) return;
     const t = { key: f.key, type: f.type, sx: f.sx, sz: f.sz, east: f.at[0] > 0, level: lv, leg };
-    setTripPick(false); setIntLevel(lv); setTrip(t); setMode('ground'); setStop(tripPoint(t, Math.min(leg, 3))[3]); setSheet(null);
+    tripRef.current = t; setTripPick(false); setIntLevel(lv); setTrip(t); setMode('ground'); setStop(tripPoint(t, Math.min(leg, 3))[3]); setSheet(null);
     if (leg >= 3) tripFindDoor(t).then(() => { if (tripRef.current?.key === t.key) tripPlace(t, opts); }); else { tripPlace(t, opts); api.current.loadUnit(f.type).catch(() => {}); }
   }
   // a leg forward or back, standing at once where it begins (Skip, Back, and what the browser's Back asks for)
   function tripJump(leg) {
     const t = tripRef.current; if (!t || leg < 0 || liftBusy()) return;
-    if (leg > 4) { tripEnter(t); return; }
-    const n = { ...t, leg }; setTrip(n);
+    if (leg > 4) { tripOpen(); return; }
+    const n = { ...t, leg }; tripRef.current = n; setTrip(n);
     if (leg >= 3) tripFindDoor(n).then(() => { if (tripRef.current?.key === n.key) tripPlace(n); }); else tripPlace(n);
   }
   // walk on to the end of this leg, from wherever the visitor has wandered to
@@ -922,11 +919,44 @@ export default function Showroom({ slug }) {
       gsap.to(o, { theta: th, phi: 0.03, duration: 0.6, ease: 'power2.out', onUpdate: push }); walkLoop(); };
     if (t.leg === 3) tripFindDoor(t).then((d) => { if (d) go(); else flash('The door of this flat could not be found on the floor. Use Skip to step inside.', 4500); }); else go();
   }
+  // without a door to open (a building whose doors are not hung): straight into the flat, behind a fade
   function tripEnter(t) {
     const f = flats.find((x) => x.key === t.key); if (!f) return;
-    const d = tripDoor.current?.key === t.key + t.level ? tripDoor.current : null;
-    hist.current.force = d?.room ? 'room' : 'any';
-    hop(() => selectFlat(f, t.level, d?.room || null)); if (!d) tripFindDoor(t);
+    hist.current.force = 'any'; hop(() => selectFlat(f, t.level, null));
+  }
+  // the door: the flat's interior is fetched and put in place behind it, the leaf swings in, the visitor walks through
+  async function tripOpen() {
+    const t = tripRef.current, s = api.current, f = t && flats.find((x) => x.key === t.key); if (!t || !s || !f || doorSt) return;
+    const D = s.doors, i = tripDoorOf(t); if (!D || !i) { tripEnter(t); return; }
+    if (t.leg !== 4) { const n = { ...t, leg: 4 }; tripRef.current = n; setTrip(n); await tripFindDoor(n); tripPlace(n, { instant: true }); }
+    const tok = ++doorTok.current, stale = () => doorTok.current !== tok || tripRef.current?.key !== t.key;
+    walkPath.current = null; setTripGoing(false); setDoorSt('loading');
+    try { await s.loadUnit(t.type); } catch (e) { if (!stale()) { setDoorSt(null); flash('This flat could not be loaded. Check the connection and try again.', 5000); } return; }
+    if (stale()) return;
+    stTween.current?.kill(); s.set({ unit: t.type, unitAt: { sx: f.sx, sz: f.sz, level: t.level }, unitAlpha: 1, buildingAlpha: 1, inside: 1 });
+    walk.current = null; held.current.clear(); setFoot(false); setDoorSt('opening');
+    const th = lookTo(i.in[0], i.in[1]), y = yOf(t.level);
+    flyTo({ ...cam.current, tx: i.stand[0], tz: i.stand[1], ty: y + 1.55, theta: th, phi: 0.03, r: 0.05, fov: 76 }, { duration: 0.9 });
+    await D.open(t.level, t.key, 1.4); if (stale()) return;
+    setDoorSt('walking'); flyTo({ ...cam.current, tx: i.inside[0], tz: i.inside[1], ty: y + 1.5, theta: th, phi: 0.05 }, { duration: 2.4 });
+    setTimeout(() => { if (!stale()) tripArrive(t, f); }, 2450);
+  }
+  tripOpenRef.current = tripOpen;
+  // inside the door: the journey ends and the flat's own room-by-room walk takes over, without moving the visitor
+  function tripArrive(t, f) {
+    const s = api.current; if (!s) return;
+    const map = s.unitWalk(f.type), lx = cam.current.tx * f.sx, lz = cam.current.tz * f.sz, at = map?.nearest(lx, lz, 2.5) || null, rs = s.unitRooms(f.type);
+    // the room one has stepped into: of the rooms that can be walked, the one with the shortest way from here (not a toilet off the passage)
+    let r = null, best = 1e9;
+    if (at) for (const q of rs) { if (!q.stand || q.cat === 'toilet' || q.cat === 'passage' || q.size[0] * q.size[1] <= 1 || !(q.clear >= 0.15)) continue; const st = map.start[q.key] || q.stand, way = st && map.path(at[0], at[1], st[0], st[1]); if (!way) continue;
+      let len = 0, a = at; for (const b of way) { len += Math.hypot(b[0] - a[0], b[1] - a[1]); a = b; } if (len < best) { best = len; r = q; } }
+    if (!at || !r) { tripEnter(t); return; }
+    hist.current.force = 'room'; setDoorSt(null);
+    setUnitMin(innerWidth <= 760 || innerHeight <= 520);
+    setIntLevel(t.level); setUnit(f.type); setFlat(f); setRooms(rs); setRoom(r.key); setMode('unit'); setStop(null); setLevel(null); setExtLevel(null); setOpen(null); setSheet(null); setExplode(false); setUnitLoading(false);
+    walk.current = { map, type: f.type, x: at[0], z: at[1] }; walkPath.current = null; held.current.clear(); inside.current = true;
+    flyTo({ ...cam.current, tx: at[0] * f.sx, tz: at[1] * f.sz, ty: yOf(t.level) + 1.5, r: 0.02 }, { duration: 0.5 });
+    stateTo({ focus: t.level, cut: 1, explode: 0, finish: 0, unitAlpha: 1, unit: f.type, unitAt: { sx: f.sx, sz: f.sz, level: t.level }, inside: true }, { duration: 0.5 });
   }
   const tripLeave = () => { if (liftBusy()) return; if (!walk.current) { const t0 = tripRef.current; if (t0) { tripPlace(t0, { instant: true }); } } setWalkLevel(walk.current?.level || null); setTrip(null); setTripGoing(false); walkPath.current = null; flash('You are walking freely. Use the step bar to move about, or pick a flat to head for again.', 4500); };
   // arriving: the end of a leg is reached on foot, by the guided walk or on the visitor's own
@@ -936,7 +966,8 @@ export default function Showroom({ slug }) {
       if (t.leg === 3 && tripDoor.current?.key !== t.key + t.level) return;
       const [x, z, lv] = tripPoint(t, t.leg + 1); if ((w.level || G0) !== lv) return;
       if (!walkPath.current?.length && tripGoing) setTripGoing(false);
-      if (Math.hypot(w.x - x, w.z - z) < 0.75) { walkPath.current = null; setTripGoing(false); if (t.leg === 3) tripEnter(t); else { setTrip({ ...t, leg: t.leg + 1 });
+      if (Math.hypot(w.x - x, w.z - z) < (t.leg === 3 ? 0.45 : 0.75)) { walkPath.current = null; setTripGoing(false); { setTrip({ ...t, leg: t.leg + 1 });
+        if (t.leg === 3) { const d = tripDoorOf(t), o = cam.current; if (d) { let th = lookTo(d.c[0] - w.x, d.c[1] - w.z); while (th - o.theta > Math.PI) th -= Math.PI * 2; while (o.theta - th > Math.PI) th += Math.PI * 2; gsap.to(o, { theta: th, phi: 0.03, duration: 0.8, ease: 'power2.out', onUpdate: push }); } }   // at the flat: turn to face its door
         if (t.leg === 1) { const g = groundStops[tripPoint(t, 2)[3]], a = ((g.look ?? 0) * Math.PI) / 180, o = cam.current; let th = Math.atan2(Math.cos(a), -Math.sin(a));   // at the lift: turn to face its door
           while (th - o.theta > Math.PI) th -= Math.PI * 2; while (o.theta - th > Math.PI) th += Math.PI * 2; gsap.to(o, { theta: th, phi: 0.03, duration: 0.8, ease: 'power2.out', onUpdate: push }); } } } }, 200);
     return () => clearInterval(id);
@@ -954,12 +985,13 @@ export default function Showroom({ slug }) {
         riding: { title: `In lift ${wing}`, note: `Going up to the ${fl}.`, go: 'Going up…' }, arrived: { title: `In lift ${wing} · ${levelLabel(trip.level)}`, note: 'The doors are open.', go: 'Step out' },
       }[liftSt] || { title: `Lift ${wing}`, note: `Flat ${trip.type} is on the ${fl}. Call the lift.`, go: 'Call the lift' },
       { title: `Lift lobby · ${levelLabel(trip.level)}`, note: `Six flats open off this lobby. Flat ${trip.type} is ${u ? (u.name.split(' · ')[1] || '').toLowerCase() : ''}.`, go: `Walk to flat ${trip.type}` },
-      { title: `Flat ${trip.type}`, note: 'The door of the flat.', go: 'Step inside' },
+      (() => { const no = tripDoorOf(trip)?.no, ti = `Flat ${trip.type}${no ? ' · No. ' + no : ''}`;
+        return { loading: { title: ti, note: 'Fetching the flat.', go: 'Opening…' }, opening: { title: ti, note: '', go: 'Opening…' }, walking: { title: ti, note: '', go: 'Stepping in…' } }[doorSt] || { title: ti, note: 'Its door is shut. Open it, or tap the door, to step inside.', go: 'Open the door' }; })(),
     ][trip.leg];
     return { ...L, kicker: `To flat ${trip.type} · ${levelLabel(trip.level)} · ${trip.leg + 1} of 5`,
       label: tripGoing ? 'Pause' : (walk.current && trip.leg !== 2 && trip.leg < 4 && (() => { const pt = tripPoint(trip, trip.leg), w = walk.current; return Math.hypot(w.x - pt[0], w.z - pt[1]) > 2.5; })() ? L.go.replace(/^Walk/, 'Carry on') : L.go),
       busy: liftBusy(),
-      act: () => { if (tripGoing) { walkPath.current = null; setTripGoing(false); } else if (trip.leg === 2) ({ open: liftStepIn, in: () => setSheet('lift'), arrived: liftStepOut }[liftSt] || (liftSt ? () => {} : liftCall))(); else if (trip.leg === 4) tripEnter(trip); else tripWalk(); } };
+      act: () => { if (tripGoing) { walkPath.current = null; setTripGoing(false); } else if (trip.leg === 2) ({ open: liftStepIn, in: () => setSheet('lift'), arrived: liftStepOut }[liftSt] || (liftSt ? () => {} : liftCall))(); else if (trip.leg === 4) tripOpen(); else tripWalk(); } };
   })() : null;
   const next = (() => {
     if (photo && still) return { label: 'Back to the 3D model', go: () => setPhoto(false), alt: mode === 'exterior' && canTrip ? { label: 'Walk in', go: () => selectGround(tripStops.entrance) } : null };
@@ -1061,8 +1093,8 @@ export default function Showroom({ slug }) {
         </div>
       )}
       {pano && panoOf && (panoKey
-        ? <PanoView src={`${p.stills.base}/unit_${unit}_pano_${panoKey}.webp`} heading={-90} label={`${roomList.find((r) => r.key === panoKey)?.label || 'Room'} · flat ${unit}`} note="Rendered 360° photo · drag to look, tap a room name to step there · finishes indicative" links={panoLinks} onGo={setPanoRoom} onClose={goUp} />
-        : <PanoView src={`${p.stills.base}/unit_${unit}_pano.webp`} heading={panoOf.heading || 0} label={curUnit?.name || 'Flat'} onClose={goUp} />)}
+        ? <PanoView src={stillUrl(`${p.stills.base}/unit_${unit}_pano_${panoKey}.webp`)} heading={-90} label={`${roomList.find((r) => r.key === panoKey)?.label || 'Room'} · flat ${unit}`} note="Rendered 360° photo · drag to look, tap a room name to step there · finishes indicative" links={panoLinks} onGo={setPanoRoom} onClose={goUp} />
+        : <PanoView src={stillUrl(`${p.stills.base}/unit_${unit}_pano.webp`)} heading={panoOf.heading || 0} label={curUnit?.name || 'Flat'} onClose={goUp} />)}
 
       {!ready && (
         <div className="sr-loading" aria-live="polite">
@@ -1074,7 +1106,7 @@ export default function Showroom({ slug }) {
           {failed === 'nogl' && p.stills && (
             <div className="stills">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {(p.stills.views || []).map((v) => <img key={v} src={`${p.stills.base}/hero_${v}_day.webp`} alt={`${p.name}: rendered view, ${v}`} loading="lazy" />)}
+              {(p.stills.views || []).map((v) => <img key={v} src={stillUrl(`${p.stills.base}/hero_${v}_day.webp`)} alt={`${p.name}: rendered view, ${v}`} loading="lazy" />)}
             </div>
           )}
           {failed && <Link className="retry quiet" href={p.href}>Open the guided tour instead</Link>}

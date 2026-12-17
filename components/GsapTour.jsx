@@ -8,6 +8,7 @@ import { createProjectStage } from '@/lib/projectStage';
 import { sqft } from '@/lib/showroom';
 import FinishStudio from '@/components/FinishStudio';
 import { keyframes } from '@/lib/tourKeys';
+import { stillUrl } from '@/lib/assetV.js';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -45,7 +46,7 @@ export default function GsapTour({ slug }) {
     try { stage = createProjectStage(stageEl, p, { narrow }); }
     catch (e) {   // no WebGL: the brochure text stays readable over a rendered still
       if (!e.noWebGL) throw e;
-      const still = p.stills ? `${p.stills.base}/hero_facade_day.webp` : p.card;
+      const still = p.stills ? stillUrl(`${p.stills.base}/hero_facade_day.webp`) : p.card;
       stageEl.style.cssText += `;background:#0f1b2d url(${still}) center/cover no-repeat`; stageEl.classList.add('ready');
       el.querySelector('.loader')?.classList.add('done'); const n = el.querySelector('.load-note'); if (n) n.textContent = 'This browser cannot show 3D: rendered view shown';
       return undefined;
