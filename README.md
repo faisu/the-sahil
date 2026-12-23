@@ -77,7 +77,10 @@ filename when you replace a model or image.
 The models come from `../tools/dadamiya` (see `../Dadamiya/DADAMIYA_NOTES.md`). `split_floors.py KK
 private/models` writes `kk_core.glb`/`kk_detail.glb` with one node per level
 and category (`G_ArchWalls`, `F03_Glass`, …), compressed with gltf-transform meshopt; the furnished units are
-`kk_unit_A/B/C.glb` (meshopt + WebP). All of them are served through the same encrypted `/api/scene` route
+`kk_unit_A/B/C.glb` (meshopt + WebP). A flat is cut out of the floor with some of the building round it (window shades,
+the first 30 cm of the neighbours' walls, the neighbour's door leaf). `unit_context.py` finds those pieces and
+`unit_trim.mjs <A|B|C> <in.glb> <out.glb>` puts them in `Context_*` nodes, which the stage hides while a flat is shown by
+itself and draws from inside its rooms and on the furnished floor: run both on every new export of a flat, once. All of them are served through the same encrypted `/api/scene` route
 (`lib/sceneGuard.js` `MODEL_FILES`). The tour's keyframes are derived from the project's bounds and levels in
 `lib/projects.js`; to add a project, add its entry there and its models to `private/models`.
 
