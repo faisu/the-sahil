@@ -161,7 +161,7 @@ export default function Showroom({ slug }) {
   const [playing, setPlaying] = useState(false);     // time-lapse
   const [extLevel, setExtLevel] = useState(null);    // a storey picked out on the exterior
   const [floorMode, setFloorMode] = useState('out'); // floors sheet: from outside | cut away
-  const [photo, setPhoto] = useState(false);         // path-traced still of the current preset, over the live view
+  const [photo, setPhoto] = useState(false);         // still of the current preset, over the live view
   const [photoOk, setPhotoOk] = useState(false);     // the still has loaded
   const [pano, setPano] = useState(false);           // 360° still of the open flat
   const night = !!sunInfo && sunInfo.night > 0.5;
@@ -838,8 +838,8 @@ export default function Showroom({ slug }) {
   }, [tip, mode]);
 
   // ---------- stills ----------
-  // path-traced renders for the camera presets (day, dusk, night) and the flats; the live view fades to
-  // the still when asked and comes back as soon as the model is touched
+  // stills of the camera presets (day, dusk, night; captured from this scene at its best quality) and path-traced ones of
+  // the flats; the live view fades to the still only when asked (More) and comes back as soon as the model is touched
   const tod = !sunInfo || sunInfo.el > 3 ? 'day' : sunInfo.el > -9 ? 'dusk' : 'night';
   const still = (() => {
     const st = p.stills; if (!st) return null;
@@ -1157,16 +1157,6 @@ export default function Showroom({ slug }) {
     };
     const off = s.onFrame(upd); upd(); s.dirty?.(); return off;
   }, [dims, dimRoom, flat, intLevel, ft, yOf, CEIL_H]);
-  // a view of the outside that has a rendered still fades to it once the camera has come to rest; the first touch brings the live model back
-  const rested = useRef(0);
-  useEffect(() => {
-    if (!ready || !still || mode !== 'exterior' || photo || tip >= 0 || sheet || open || spin || playing) return undefined;
-    if (rested.current === view + tod) return undefined;   // once per view: after a touch it stays live
-    const t = setTimeout(() => { rested.current = view + tod;
-      const o = cam.current, h = home.current;   // only if the camera still stands on the preset: a visitor who has turned the model keeps it live
-      if (o && h && Math.abs(o.theta - h.theta) < 0.01 && Math.abs(o.phi - h.phi) < 0.01 && Math.abs(o.r / h.r - 1) < 0.01 && !camTween.current?.isActive()) setPhoto(true); }, 2600);
-    return () => clearTimeout(t);
-  }, [ready, still, mode, view, tod, photo, tip, sheet, open, spin, playing, interacted]);   // eslint-disable-line react-hooks/exhaustive-deps
   const tipT = tip >= 0 ? TIPS[tip] : null;
   const tipStyle = (() => {
     if (!tipT) return null;

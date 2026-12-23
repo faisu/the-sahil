@@ -133,7 +133,7 @@ export default function Landing() {
                 <img key={`${view}-${tod}`} src={stillUrl(`/assets/img/kk/hero_${view}_${tod}.webp`)} alt={`${p.name}: rendered still, ${VIEWS.find((v) => v[0] === view)[1].toLowerCase()}, ${tod}`} loading="lazy" />
                 <div className="lp-seg" role="group" aria-label="Time of day">{TIMES.map(([k, l]) => <button key={k} type="button" aria-pressed={tod === k} onClick={() => setTod(k)}>{l}</button>)}</div>
               </div>
-              <div className="b"><p className="t">Rendered stills</p><h3>The same camera, any hour</h3><p>Path-traced pictures for brochures, hoardings and listings.</p>
+              <div className="b"><p className="t">Rendered stills</p><h3>The same camera, any hour</h3><p>Pictures from the live model for brochures and listings.</p>
                 <div className="lp-seg line" role="group" aria-label="View">{VIEWS.map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div></div>
             </article>
             <article className="lp-card wide lp-rv">

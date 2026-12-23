@@ -32,7 +32,7 @@
 .br-levels b{display:inline-block;width:24mm;font-weight:500;color:#2b2a28}
 .br .qr{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:#a8641c}
 .br .qr b{display:block;font-size:10.5pt;letter-spacing:0;text-transform:none;color:var(--navy);font-weight:500;margin-top:.5mm}
-@media (max-width:820px){
+@media screen and (max-width:820px){
   .br-page{width:auto;min-height:0;margin:0 12px 16px;padding:20px 18px}
   .br .br-hero{height:52vw;margin:-20px -18px 18px}
   .br h1{font-size:2.6rem}.br h2{font-size:1.8rem}

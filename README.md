@@ -26,15 +26,17 @@ Two earlier projects were removed in Dec 2026 (they remain in git history). Thei
   model (`hero-loop.mp4`, `hero-loop-sm.mp4` under 700 px). No loop with reduced motion or data saver.
 - **Sections**: what we do, how it works (what the AI agents do at each step, as this project was really made), one
   model → many outputs, bungalow → tower, the demonstration feature by feature, contact.
-- **Samples are real and all of Krishna Kaveri**: the showroom and tour (links), a 37 s walk-through clip
+- **Samples are real and all of Krishna Kaveri**: the showroom and tour (links), a 33 s walk-through clip
   (`walkthrough.mp4`), rendered stills at three times of day, a 360° room photo, the pamphlet PDF. Outputs with no
   sample are listed apart as "also possible", and only Krishna Kaveri is shown as built work.
 - **Rules for the copy** (`lib/landing.js`): no clients, testimonials, prices, turnaround times or numbers that are
   not on record; finishes stay "indicative / proposed"; Krishna Kaveri is Dadamiya's project, shown as the demonstration.
-- **Remaking the media** (`public/assets/media`, versioned with the stills by `next.config.mjs`): the clips are the
-  showroom's own canvas recorded with `MediaRecorder` in Chrome (H.264) while a script drives the camera or the
-  journey buttons; the screenshots are the showroom at the addresses in `lib/landing.js`; the PDF is
-  `/krishna-kaveri/brochure` printed to A4 with backgrounds.
+- **Remaking the media** (`public/assets/media`, versioned with the stills by `next.config.mjs`): run
+  `tools/dadamiya/capture_media.cjs` against the running site (`shots`, `hero`, `hero-sm`, `walk`, `pamphlet`). The hero
+  loops are rendered frame by frame, dissolve back into their first frame, and are joined by
+  `tools/dadamiya/frames_to_mp4.swift` (30 fps, 2.6 and 1.0 Mbit/s); their posters are the first frames. The walk-through is
+  recorded from the canvas in real time while the script presses the journey's own buttons: run it alone. The pamphlet is
+  `/krishna-kaveri/brochure` printed to A4; refresh its `pamphlet_hero_*.jpg` pictures from the outside stills first
 
 ## Visitors, model protection and plan notice
 
@@ -112,13 +114,25 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
   `Signage`, `SignLogo`; grills and signs are alpha cards with `kk_grill` / `kk_sign` / `kk_logo` textures) and a baked
   ambient-occlusion atlas on the second UV set (`project.ao`, `public/assets/tex/kk_ao.webp`). Models without normals
   get flat ones on load
-- image finishing (`lib/postfx.js`, three's own passes): tiers `high` (MSAA 4x, GTAO, bloom, grade), `mid` (no GTAO),
-  `low` (MSAA 2x, bloom after dark only; where phones start) and `off`. The stage drops a tier when the median frame
-  runs over 30 ms (45 ms on `low`); `?fx=high|mid|low|off` forces one
+- image finishing (`lib/postfx.js`, shaders in `lib/fx/shaders.js`; its own pass chain since the Dec 2026 rendering
+  upgrade): one HDR scene render with its depth kept, then tiers `high` (MSAA 4x, half-size contact shading from scene
+  depth, bloom, sun shafts, sharpening, grade), `mid` (no contact shading), `low` (bloom after dark only, grade in one
+  pass; where phones start) and `off`. The grade follows the hour (neutral by day so the paint stays true, warm at golden
+  hour, cool at blue hour and night). Depth of field exists (`post.setFocus`) but nothing calls it yet. The stage drops a
+  tier only when frames are really slow (a 30 Hz display does not count); `?fx=high|mid|low|off` forces one
+- light and setting (Dec 2026 upgrade, `lib/atmosphere.js`, `lib/world.js`): sun shadows fitted to what the camera
+  sees, haze by height and distance, a sun disc and lit clouds, plaster detail and weathering on painted walls, glass
+  with rooms behind it, and an indicative Mumbai-suburb setting in place of the lawn (worn road with kerb stones,
+  walled plots, neighbours with modelled windows and roof tanks, a hazy skyline, leaf-card trees and palms, lamp posts
+  and poles). All built in code: no downloaded models or new packages. Before / after shots are in `../tour_shots/render-upgrade/`
+- parked cars (`lib/cars.js`, wide screens): six CC0 car models (`public/assets/models/cars`, source and checksums in
+  `../Dadamiya/assets_cc0/mint_cars/SOURCE.md`; AI-generated, about 13,000 triangles and 300 KB each) stand in the stilt
+  bays listed in `project.carSpots`, one instanced mesh per model. The kit cars of the building model stay in the scene
+  undrawn (layer 1), so the walk maps still go round them; phones, the plain look and the fading building keep the kit cars
 - furnished Krishna Kaveri flats carry their room lighting baked into the glTF occlusion slot on the second UV set
   (`project.unitLight`); the real look uses it as a light map (sRGB, stepped back by day), the plain look as AO.
   Ceiling fittings are named `ceil_*` and wall points `elec_*`, and are hidden in the top-down floor cut-away
-- stills (`project.stills`, `public/assets/img/kk/`): the Photo button fades to a path-traced still of the current
+- stills (`project.stills`, `public/assets/img/kk/`): "Rendered still" in More fades to a still of the current
   preset (`hero_<view>_<day|dusk|night>.webp`, picked from the sun's height) or of the flat's living room
   (`unit_<X>_living.webp`); touching the model returns to live. The 360° button opens the flat's panorama
   (`unit_<X>_pano.webp`, `components/PanoView.jsx`; `pano.heading` is the starting direction in degrees)
@@ -170,12 +184,11 @@ showroom runs its own persistent orbit) and the tour's camera keyframes (`lib/to
 - **mini plan and room sizes**: inside a room a small plan sits in the corner with a dot where the visitor stands (tap a
   room to go there); "Room sizes" in More draws the room's width, length and ceiling height on the far walls, in metres
   or feet and inches. Sizes are the bounding box of the room's floor in the model: indicative.
-- **stills and the live view share a camera**: `tools/dadamiya/hero_live_cams.json` holds the four outside presets as the
-  showroom frames them at 16:9 (exported from the page with the `?hook=1` handle), and `bl_hero.py --cams=` renders from
-  them. Change a preset's orbit in `lib/showroom.js` and the still must be rendered again, or the fade will jump.
-- **stills by themselves**: an outside view that has a rendered still fades to it about 2.6 s after the camera comes to
-  rest on the preset, once per view, and only if the visitor has not moved the camera; the first touch returns to the
-  live model.
+- **outside stills** (`hero_<view>_<day|dusk|night>.webp`, and `og.jpg` cropped from the day facade) are captured from the
+  live scene at 2560 x 1440 by `tools/dadamiya/capture_stills.cjs`, because the road, neighbours and trees exist only in
+  the web code (`lib/world.js`) and not in Blender. Run it again after changing the setting or a preset's orbit in
+  `lib/showroom.js`. They open only from More: the automatic fade after 2.6 s was removed on 23 Dec 2026, when the
+  Blender stills no longer matched the live scene. The flats' living-room stills and 360° photos are still path-traced
 - **material schedule**: `lib/materialSchedule.js` is generated from `tools/dadamiya/material_schedule.json` (see
   `tools/dadamiya/MATERIAL_SCHEDULE.md`); the wall, trim, frame, column and plinth colours of Krishna Kaveri come from
   it. It is a proposal pending the developer's confirmation and the site says so in About.
